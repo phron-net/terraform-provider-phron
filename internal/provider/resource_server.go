@@ -19,9 +19,10 @@ import (
 )
 
 var (
-	_ resource.Resource                = (*serverResource)(nil)
-	_ resource.ResourceWithConfigure   = (*serverResource)(nil)
-	_ resource.ResourceWithImportState = (*serverResource)(nil)
+	_ resource.Resource                   = (*serverResource)(nil)
+	_ resource.ResourceWithConfigure      = (*serverResource)(nil)
+	_ resource.ResourceWithImportState    = (*serverResource)(nil)
+	_ resource.ResourceWithValidateConfig = (*serverResource)(nil)
 )
 
 // NewServerResource returns the phron_server resource.
@@ -35,6 +36,7 @@ type serverModel struct {
 	ID                  types.String `tfsdk:"id"`
 	Name                types.String `tfsdk:"name"`
 	OperatingSystemID   types.String `tfsdk:"operating_system_id"`
+	CustomOSID          types.String `tfsdk:"custom_operating_system_id"`
 	SSHKeyIDs           types.Set    `tfsdk:"ssh_key_ids"`
 	Location            types.String `tfsdk:"location"`
 	WorkspaceID         types.String `tfsdk:"workspace_id"`
@@ -70,8 +72,13 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				PlanModifiers: replace,
 			},
 			"operating_system_id": schema.StringAttribute{
-				Required:      true,
-				Description:   "The Operating System id; see the phron_operating_systems data source.",
+				Optional:      true,
+				Description:   "The Operating System id; see the phron_operating_systems data source. Exactly one of operating_system_id and custom_operating_system_id is required.",
+				PlanModifiers: replace,
+			},
+			"custom_operating_system_id": schema.StringAttribute{
+				Optional:      true,
+				Description:   "Start the Server from a READY Custom Operating System (phron_custom_operating_system) of the Server's Workspace and Location instead of a platform Operating System; the size's disk must be at least its min_disk_gib. The Server's login user is the Custom Operating System's. Exactly one of operating_system_id and custom_operating_system_id is required, and it excludes restore_from_backup_id. Changing it replaces the Server (and importing a Server created from one leaves this unset, so the next plan replaces it).",
 				PlanModifiers: replace,
 			},
 			"ssh_key_ids": schema.SetAttribute{
@@ -147,6 +154,26 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 	}
 }
 
+func (r *serverResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var m serverModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if m.OperatingSystemID.IsUnknown() || m.CustomOSID.IsUnknown() {
+		return
+	}
+	hasOS, hasCustom := !m.OperatingSystemID.IsNull(), !m.CustomOSID.IsNull()
+	if hasOS == hasCustom {
+		resp.Diagnostics.AddError("Exactly one Operating System is required",
+			"Set exactly one of operating_system_id and custom_operating_system_id.")
+	}
+	if hasCustom && !m.RestoreFromBackupID.IsNull() && !m.RestoreFromBackupID.IsUnknown() {
+		resp.Diagnostics.AddAttributeError(path.Root("custom_operating_system_id"), "Conflicting arguments",
+			"custom_operating_system_id cannot be combined with restore_from_backup_id.")
+	}
+}
+
 func (r *serverResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
 	c, err := clientsFrom(req.ProviderData)
 	if err != nil {
@@ -201,7 +228,7 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	}
 	m.Name = types.StringValue(s.GetName())
 	m.Location = types.StringValue(s.GetLocation())
-	if os := s.GetOperatingSystem(); os != nil && os.GetId() != "" {
+	if os := s.GetOperatingSystem(); os != nil && os.GetId() != "" && m.CustomOSID.IsNull() {
 		m.OperatingSystemID = types.StringValue(os.GetId())
 	}
 	if sz := s.GetSize(); sz != nil {
@@ -260,15 +287,16 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel) error {
 		return err
 	}
 	req := &phronv1.CreateServerRequest{
-		Name:                m.Name.ValueString(),
-		OperatingSystemId:   m.OperatingSystemID.ValueString(),
-		SshKeyIds:           keys,
-		RequestId:           requestID,
-		Size:                size,
-		RestoreFromBackupId: m.RestoreFromBackupID.ValueString(),
-		Location:            m.Location.ValueString(),
-		WorkspaceId:         m.WorkspaceID.ValueString(),
-		UserData:            m.UserData.ValueString(),
+		Name:                    m.Name.ValueString(),
+		OperatingSystemId:       m.OperatingSystemID.ValueString(),
+		CustomOperatingSystemId: m.CustomOSID.ValueString(),
+		SshKeyIds:               keys,
+		RequestId:               requestID,
+		Size:                    size,
+		RestoreFromBackupId:     m.RestoreFromBackupID.ValueString(),
+		Location:                m.Location.ValueString(),
+		WorkspaceId:             m.WorkspaceID.ValueString(),
+		UserData:                m.UserData.ValueString(),
 	}
 	var created *phronv1.Server
 	err = retryUnavailable(ctx, func() error {

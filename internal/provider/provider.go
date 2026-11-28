@@ -176,6 +176,7 @@ func (p *phronProvider) Configure(ctx context.Context, req provider.ConfigureReq
 func (p *phronProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		NewServerResource,
+		NewCustomOperatingSystemResource,
 		NewSSHKeyResource,
 		NewStorageBucketResource,
 		NewStorageBucketLimitResource,
@@ -185,6 +186,8 @@ func (p *phronProvider) Resources(_ context.Context) []func() resource.Resource 
 
 func (p *phronProvider) DataSources(_ context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
+		NewCustomOperatingSystemDataSource,
+		NewCustomOperatingSystemsDataSource,
 		NewLocationsDataSource,
 		NewOperatingSystemsDataSource,
 		NewServerQuoteDataSource,

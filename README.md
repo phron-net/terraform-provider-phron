@@ -14,7 +14,7 @@ terraform {
 provider "phron" {} # credentials from the environment, see below
 ```
 
-**Status: early release (0.x).** The provider builds and passes its unit tests in CI, and has been run against the live API: Servers (create, in-place resize, import, destroy; cloud-init `user_data`), SSH keys, buckets (create, import, destroy), bucket limits and Storage Access Keys (a key was used against the S3 endpoint), the four data sources, and the refused-login and missing-permission error paths. Not yet run live: Object Lock buckets, `limit_bytes` on the bucket resource, `restore_from_backup_id`, Dedicated-tier Servers, Ubuntu and AlmaLinux images, Workspaces with two Locations, and the `TestAcc*` acceptance tests. A bucket limit and a Storage Access Key cannot be imported. It is not published to the HashiCorp Terraform Registry.
+**Status: early release (0.x).** The provider builds and passes its unit tests in CI, and has been run against the live API: Servers (create, in-place resize, import, destroy; cloud-init `user_data`), SSH keys, buckets (create, import, destroy), bucket limits and Storage Access Keys (a key was used against the S3 endpoint), the four data sources, and the refused-login and missing-permission error paths. Not yet run live: Custom Operating Systems, Object Lock buckets, `limit_bytes` on the bucket resource, `restore_from_backup_id`, Dedicated-tier Servers, Ubuntu and AlmaLinux images, Workspaces with two Locations, and the `TestAcc*` acceptance tests. A bucket limit and a Storage Access Key cannot be imported. It is not published to the HashiCorp Terraform Registry.
 
 ## Credentials
 
@@ -47,10 +47,13 @@ terraform init && terraform apply
 | Name | Purpose |
 |---|---|
 | `phron_server` | A Server. Create waits until it is running; a size change resizes it in place; destroy deletes it, its disk and its backups for good. |
+| `phron_custom_operating_system` | A bootable disk saved from a Snapshot, a bucket object or another Custom Operating System. Create waits until it is ready; a Server can be created from it (`custom_operating_system_id`). Billed by stored GiB while it exists. |
 | `phron_ssh_key` | A saved SSH public key that Servers install at first boot. |
 | `phron_storage_bucket` | An S3-compatible bucket, optionally with Object Lock and a size limit. |
 | `phron_storage_bucket_limit` | The size limit of an existing bucket (use instead of `limit_bytes` on the bucket, not together). |
 | `phron_storage_key` | A Storage Access Key. |
+| `data.phron_custom_operating_system` | One Custom Operating System, by id or name. |
+| `data.phron_custom_operating_systems` | The Custom Operating Systems of the Organization. |
 | `data.phron_locations` | Locations a Server can live in. |
 | `data.phron_operating_systems` | Operating Systems a Server can be created from. |
 | `data.phron_server_quote` | Prices and checks a Server size. |

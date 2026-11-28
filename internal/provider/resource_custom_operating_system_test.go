@@ -1,0 +1,216 @@
+package provider
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
+	"github.com/phron-net/api/gen/zonhoren/phron/v1/phronv1connect"
+)
+
+type fakeCustomOSService struct {
+	phronv1connect.UnimplementedServerServiceHandler
+
+	mu          sync.Mutex
+	items       map[string]*phronv1.CustomOperatingSystem
+	byRequest   map[string]string
+	gets        map[string]int
+	creates     int
+	failCreates int
+	failImport  bool
+	lastCreate  *phronv1.CreateCustomOperatingSystemRequest
+	lastUpdate  *phronv1.UpdateCustomOperatingSystemRequest
+}
+
+func newFakeCustomOSService() *fakeCustomOSService {
+	return &fakeCustomOSService{items: map[string]*phronv1.CustomOperatingSystem{}, byRequest: map[string]string{}, gets: map[string]int{}}
+}
+
+func (f *fakeCustomOSService) CreateCustomOperatingSystem(_ context.Context, req *connect.Request[phronv1.CreateCustomOperatingSystemRequest]) (*connect.Response[phronv1.CreateCustomOperatingSystemResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failCreates > 0 {
+		f.failCreates--
+		return nil, connect.NewError(connect.CodeUnavailable, errFake)
+	}
+	m := req.Msg
+	f.lastCreate = m
+	if id, ok := f.byRequest[m.GetRequestId()]; ok {
+		return connect.NewResponse(&phronv1.CreateCustomOperatingSystemResponse{CustomOperatingSystem: f.items[id]}), nil
+	}
+	f.creates++
+	c := &phronv1.CustomOperatingSystem{
+		Id:          "cos-1",
+		Name:        m.GetName(),
+		Description: m.GetDescription(),
+		WorkspaceId: "ws-default",
+		State:       phronv1.CustomOperatingSystemState_CUSTOM_OPERATING_SYSTEM_STATE_IMPORTING,
+		Location:    "fsn",
+		CloudInit:   m.GetCloudInit(),
+		LoginUser:   m.GetLoginUser(),
+		CreatedAt:   timestamppb.New(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)),
+	}
+	switch s := m.GetSource().(type) {
+	case *phronv1.CreateCustomOperatingSystemRequest_Snapshot:
+		c.Source = &phronv1.CustomOperatingSystem_Snapshot{Snapshot: s.Snapshot}
+	case *phronv1.CreateCustomOperatingSystemRequest_BucketObject:
+		c.Source = &phronv1.CustomOperatingSystem_BucketObject{BucketObject: s.BucketObject}
+	case *phronv1.CreateCustomOperatingSystemRequest_CustomOperatingSystemId:
+		c.Source = &phronv1.CustomOperatingSystem_CustomOperatingSystemId{CustomOperatingSystemId: s.CustomOperatingSystemId}
+	}
+	f.items[c.Id] = c
+	f.byRequest[m.GetRequestId()] = c.Id
+	return connect.NewResponse(&phronv1.CreateCustomOperatingSystemResponse{CustomOperatingSystem: c}), nil
+}
+
+func (f *fakeCustomOSService) GetCustomOperatingSystem(_ context.Context, req *connect.Request[phronv1.GetCustomOperatingSystemRequest]) (*connect.Response[phronv1.GetCustomOperatingSystemResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := req.Msg.GetCustomOperatingSystemId()
+	c, ok := f.items[id]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errFake)
+	}
+	f.gets[id]++
+	if c.State == phronv1.CustomOperatingSystemState_CUSTOM_OPERATING_SYSTEM_STATE_IMPORTING && f.gets[id] >= 2 {
+		if f.failImport {
+			c.State = phronv1.CustomOperatingSystemState_CUSTOM_OPERATING_SYSTEM_STATE_FAILED
+			c.FailureReason = "the object is not a disk image"
+		} else {
+			c.State = phronv1.CustomOperatingSystemState_CUSTOM_OPERATING_SYSTEM_STATE_READY
+			c.SizeBytes = 10 << 30
+			c.MinDiskGib = 10
+		}
+	}
+	return connect.NewResponse(&phronv1.GetCustomOperatingSystemResponse{CustomOperatingSystem: c}), nil
+}
+
+func (f *fakeCustomOSService) UpdateCustomOperatingSystem(_ context.Context, req *connect.Request[phronv1.UpdateCustomOperatingSystemRequest]) (*connect.Response[phronv1.UpdateCustomOperatingSystemResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.items[req.Msg.GetCustomOperatingSystemId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errFake)
+	}
+	f.lastUpdate = req.Msg
+	c.Name, c.Description, c.CloudInit, c.LoginUser = req.Msg.GetName(), req.Msg.GetDescription(), req.Msg.GetCloudInit(), req.Msg.GetLoginUser()
+	return connect.NewResponse(&phronv1.UpdateCustomOperatingSystemResponse{CustomOperatingSystem: c}), nil
+}
+
+func (f *fakeCustomOSService) DeleteCustomOperatingSystem(_ context.Context, req *connect.Request[phronv1.DeleteCustomOperatingSystemRequest]) (*connect.Response[phronv1.DeleteCustomOperatingSystemResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := req.Msg.GetCustomOperatingSystemId()
+	if _, ok := f.items[id]; !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errFake)
+	}
+	delete(f.items, id)
+	return connect.NewResponse(&phronv1.DeleteCustomOperatingSystemResponse{CustomOperatingSystemId: id}), nil
+}
+
+func testCustomOSModel() *customOSModel {
+	return &customOSModel{
+		ID:               types.StringUnknown(),
+		Name:             types.StringValue("golden"),
+		Description:      types.StringValue("from a bucket"),
+		WorkspaceID:      types.StringUnknown(),
+		Location:         types.StringValue("fsn"),
+		CloudInit:        types.BoolValue(true),
+		LoginUser:        types.StringValue("ubuntu"),
+		Snapshot:         types.ObjectNull(cosSnapshotAttrTypes),
+		BucketObject:     types.ObjectValueMust(cosBucketAttrTypes, map[string]attr.Value{"bucket": types.StringValue("images"), "object_key": types.StringValue("golden.qcow2")}),
+		SourceCustomOSID: types.StringNull(),
+		State:            types.StringUnknown(),
+		FailureReason:    types.StringUnknown(),
+		SizeBytes:        types.Int64Unknown(),
+		MinDiskGiB:       types.Int64Unknown(),
+		CreatedAt:        types.StringUnknown(),
+		Timeouts:         types.ObjectNull(timeoutsAttrTypes),
+	}
+}
+
+func TestCustomOSLifecycle(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeCustomOSService()
+	fake.failCreates = 2
+	r := &customOSResource{clients: newTestClients(t, fake, nil)}
+
+	m := testCustomOSModel()
+	if err := r.doCreate(ctx, m); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if fake.creates != 1 {
+		t.Fatalf("created %d, want 1 (retries must reuse the request id)", fake.creates)
+	}
+	if m.State.ValueString() != "ready" || m.MinDiskGiB.ValueInt64() != 10 || m.WorkspaceID.ValueString() != "ws-default" {
+		t.Fatalf("after create: %+v", m)
+	}
+	b, ok := fake.lastCreate.GetSource().(*phronv1.CreateCustomOperatingSystemRequest_BucketObject)
+	if !ok || b.BucketObject.GetBucket() != "images" || b.BucketObject.GetObjectKey() != "golden.qcow2" {
+		t.Fatalf("source not mapped: %+v", fake.lastCreate.GetSource())
+	}
+	if fake.lastCreate.GetRequestId() == "" || fake.lastCreate.GetLoginUser() != "ubuntu" || !fake.lastCreate.GetCloudInit() {
+		t.Fatalf("create request lost fields: %+v", fake.lastCreate)
+	}
+
+	// Update changes the in-place fields.
+	res, err := r.clients.Server.UpdateCustomOperatingSystem(ctx, connect.NewRequest(&phronv1.UpdateCustomOperatingSystemRequest{
+		CustomOperatingSystemId: m.ID.ValueString(), Name: ptr("golden-2"), LoginUser: ptr("admin"),
+	}))
+	if err != nil || res.Msg.GetCustomOperatingSystem().GetName() != "golden-2" {
+		t.Fatalf("update: %v", err)
+	}
+
+	// Read maps the source back from the API.
+	read := *m
+	got, err := r.clients.Server.GetCustomOperatingSystem(ctx, connect.NewRequest(&phronv1.GetCustomOperatingSystemRequest{CustomOperatingSystemId: m.ID.ValueString()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyCustomOS(&read, got.Msg.GetCustomOperatingSystem(), true)
+	if read.BucketObject.IsNull() || !read.Snapshot.IsNull() || !read.SourceCustomOSID.IsNull() || read.Name.ValueString() != "golden-2" {
+		t.Fatalf("read mapped wrongly: %+v", read)
+	}
+}
+
+func TestCustomOSImportFailureCarriesReason(t *testing.T) {
+	fake := newFakeCustomOSService()
+	fake.failImport = true
+	r := &customOSResource{clients: newTestClients(t, fake, nil)}
+	m := testCustomOSModel()
+	err := r.doCreate(context.Background(), m)
+	if err == nil || describe(err) == "" {
+		t.Fatal("want an error for a FAILED import")
+	}
+	if got := err.Error(); !strings.Contains(got, "the object is not a disk image") {
+		t.Fatalf("failure reason missing: %v", got)
+	}
+	// The id is kept so the tainted resource is destroyed by the next apply.
+	if m.ID.ValueString() != "cos-1" || m.State.ValueString() != "failed" {
+		t.Fatalf("state after failure: id=%q state=%q", m.ID.ValueString(), m.State.ValueString())
+	}
+}
+
+func TestCreateTimeout(t *testing.T) {
+	obj := types.ObjectValueMust(timeoutsAttrTypes, map[string]attr.Value{"create": types.StringValue("45m")})
+	if d, err := createTimeout(obj); err != nil || d != 45*time.Minute {
+		t.Fatalf("got %v %v", d, err)
+	}
+	if d, _ := createTimeout(types.ObjectNull(timeoutsAttrTypes)); d != 30*time.Minute {
+		t.Fatalf("default %v", d)
+	}
+	bad := types.ObjectValueMust(timeoutsAttrTypes, map[string]attr.Value{"create": types.StringValue("soon")})
+	if _, err := createTimeout(bad); err == nil {
+		t.Fatal("want an error for a bad duration")
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
