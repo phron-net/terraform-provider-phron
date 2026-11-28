@@ -41,12 +41,13 @@ resource "phron_server" "web" {
 - `location` (String) The Location id the Server lives in for good; see the phron_locations data source.
 - `memory_gib` (Number) Memory in GiB.
 - `name` (String) The Server's name, 1 to 63 characters. Changing it replaces the Server (the API has no rename).
-- `operating_system_id` (String) The Operating System id; see the phron_operating_systems data source.
 - `ssh_key_ids` (Set of String) Ids of saved SSH keys (phron_ssh_key), installed at first boot. At least one is required.
 - `vcpus` (Number) Number of vCPUs. Changing the size resizes the Server in place (the disk can grow, never shrink).
 
 ### Optional
 
+- `custom_operating_system_id` (String) Start the Server from a READY Custom Operating System (phron_custom_operating_system) of the Server's Workspace and Location instead of a platform Operating System; the size's disk must be at least its min_disk_gib. The Server's login user is the Custom Operating System's. Exactly one of operating_system_id and custom_operating_system_id is required, and it excludes restore_from_backup_id. Changing it replaces the Server (and importing a Server created from one leaves this unset, so the next plan replaces it).
+- `operating_system_id` (String) The Operating System id; see the phron_operating_systems data source. Exactly one of operating_system_id and custom_operating_system_id is required.
 - `restore_from_backup_id` (String) Start the Server from a Backup or Snapshot of a deleted Server of the same Organization. The Operating System of that Server is used and operating_system_id is ignored by the API.
 - `tier` (String) "shared" (default) or "dedicated" vCPUs. A Server keeps its tier: changing it replaces the Server.
 - `user_data` (String, Sensitive) Cloud-init user data run once at first boot, after the platform's own part: plain text of at most 65536 bytes whose first line is `#cloud-config`, `#!`, `#cloud-boothook` or `#include`. Never returned by the API, so it is kept from your configuration. Not a place for secrets: anyone who can read the guest's disk can read it. Changing it replaces the Server (cloud-init runs once per instance); setting it on an imported Server does not.
