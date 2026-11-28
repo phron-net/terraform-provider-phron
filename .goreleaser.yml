@@ -32,6 +32,9 @@ builds:
 archives:
   - formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    # The binary and its license only: goreleaser otherwise also packs README* and CHANGELOG*.
+    files:
+      - LICENSE
 
 checksum:
   extra_files:
