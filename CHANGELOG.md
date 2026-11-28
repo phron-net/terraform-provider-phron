@@ -4,7 +4,9 @@
 
 - Resource `phron_custom_operating_system` (a bootable disk from a Snapshot, a bucket object or another Custom Operating System; create waits until it is ready, `timeouts.create` defaults to 30m) and data sources `phron_custom_operating_system` and `phron_custom_operating_systems`.
 - `phron_server` takes `custom_operating_system_id` as an alternative to `operating_system_id` (exactly one of the two); `operating_system_id` is now optional.
-- Requires `github.com/phron-net/api` v0.2.0.
+- Resource `phron_private_network` (a layer 2 network between Servers of one Workspace and Location, free; create waits until it is ready, delete waits until it is gone, a rename is in place, location, range and IPv6 replace it).
+- `phron_server` takes `private_network_ids`, attached at creation. The API attaches and detaches only a stopped Server, so changing the set replaces the Server.
+- Requires `github.com/phron-net/api` v0.3.0.
 
 ## 0.1.0
 

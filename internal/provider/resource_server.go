@@ -38,6 +38,7 @@ type serverModel struct {
 	OperatingSystemID   types.String `tfsdk:"operating_system_id"`
 	CustomOSID          types.String `tfsdk:"custom_operating_system_id"`
 	SSHKeyIDs           types.Set    `tfsdk:"ssh_key_ids"`
+	PrivateNetworkIDs   types.Set    `tfsdk:"private_network_ids"`
 	Location            types.String `tfsdk:"location"`
 	WorkspaceID         types.String `tfsdk:"workspace_id"`
 	Tier                types.String `tfsdk:"tier"`
@@ -85,6 +86,13 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Required:      true,
 				ElementType:   types.StringType,
 				Description:   "Ids of saved SSH keys (phron_ssh_key), installed at first boot. At least one is required.",
+				PlanModifiers: []planmodifier.Set{setplanmodifier.RequiresReplace()},
+			},
+			"private_network_ids": schema.SetAttribute{
+				Optional:    true,
+				ElementType: types.StringType,
+				Description: "Ids of Private Networks (phron_private_network) to attach the Server to at creation, at most 4, each READY and in the Server's Workspace and Location. The Server gets a second network interface on each; the platform configures it at first boot. " +
+					"The API attaches and detaches only a stopped Server, which this provider does not do for you, so changing the set replaces the Server. Importing a Server leaves this unset, so the next plan replaces it if it is configured.",
 				PlanModifiers: []planmodifier.Set{setplanmodifier.RequiresReplace()},
 			},
 			"location": schema.StringAttribute{
@@ -282,6 +290,10 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel) error {
 	if err != nil {
 		return err
 	}
+	networks, err := setToStrings(ctx, m.PrivateNetworkIDs)
+	if err != nil {
+		return err
+	}
 	requestID, err := newRequestID()
 	if err != nil {
 		return err
@@ -297,6 +309,7 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel) error {
 		Location:                m.Location.ValueString(),
 		WorkspaceId:             m.WorkspaceID.ValueString(),
 		UserData:                m.UserData.ValueString(),
+		PrivateNetworkIds:       networks,
 	}
 	var created *phronv1.Server
 	err = retryUnavailable(ctx, func() error {
