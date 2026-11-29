@@ -6,6 +6,10 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"google.golang.org/protobuf/proto"
 
@@ -21,6 +25,8 @@ type fakeStorageService struct {
 	buckets     map[string]*phronv1.StorageBucketItem
 	keys        map[string]*phronv1.StorageKeyItem
 	createCalls int
+	// ignoreFolders makes CreateStorageKey answer as a server that does not apply folders.
+	ignoreFolders bool
 }
 
 func newFakeStorageService() *fakeStorageService {
@@ -100,6 +106,9 @@ func (f *fakeStorageService) CreateStorageKey(_ context.Context, req *connect.Re
 		Id: "key-1", Name: req.Msg.GetName(), AccessKeyId: "AK123", Preset: req.Msg.GetPreset(),
 		BucketNames: req.Msg.GetBucketNames(), Status: phronv1.StorageKeyStatus_STORAGE_KEY_STATUS_ACTIVE, CreatedBy: "user-1",
 		OwnerKind: req.Msg.GetOwnerKind(), Folders: req.Msg.GetFolders(),
+	}
+	if f.ignoreFolders {
+		k.Folders = nil
 	}
 	f.keys[k.Id] = k
 	return connect.NewResponse(&phronv1.CreateStorageKeyResponse{Key: k, SecretAccessKey: "s3cret"}), nil
@@ -296,6 +305,40 @@ func TestStorageKeyFolders(t *testing.T) {
 	m.Folders = foldersToSet([]*phronv1.StorageKeyFolder{{BucketName: "t1-data", Prefix: "team-a"}})
 	if err := r.doCreate(ctx, m); err == nil {
 		t.Fatal("a folder without its final slash must be refused")
+	}
+
+	delete(fake.keys, "key-1")
+	fake.ignoreFolders = true
+	m.Folders = folders
+	if err := r.doCreate(ctx, m); err == nil {
+		t.Fatal("a key created without the folders must fail")
+	}
+	if len(fake.keys) != 0 {
+		t.Fatalf("the key without the folders must be deleted: %v", fake.keys)
+	}
+}
+
+func TestStorageKeyRefusesAnEmptyFolderSet(t *testing.T) {
+	ctx := context.Background()
+	resp := &resource.SchemaResponse{}
+	(&storageKeyResource{}).Schema(ctx, resource.SchemaRequest{}, resp)
+	folders, ok := resp.Schema.Attributes["folders"].(schema.SetNestedAttribute)
+	if !ok || len(folders.Validators) == 0 {
+		t.Fatalf("folders has no validator: %#v", resp.Schema.Attributes["folders"])
+	}
+	for _, value := range []struct {
+		set     types.Set
+		refused bool
+	}{
+		{types.SetValueMust(storageKeyFolderType, nil), true},
+		{types.SetNull(storageKeyFolderType), false},
+		{foldersToSet([]*phronv1.StorageKeyFolder{{BucketName: "t1-data", Prefix: "team-a/"}}), false},
+	} {
+		out := &validator.SetResponse{}
+		folders.Validators[0].ValidateSet(ctx, validator.SetRequest{Path: path.Root("folders"), ConfigValue: value.set}, out)
+		if out.Diagnostics.HasError() != value.refused {
+			t.Fatalf("%v: refused=%v, diagnostics=%v", value.set, value.refused, out.Diagnostics)
+		}
 	}
 }
 

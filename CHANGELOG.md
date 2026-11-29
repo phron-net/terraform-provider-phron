@@ -2,7 +2,7 @@
 
 ## 0.5.0
 
-- `phron_storage_key` takes `folders` (a bucket and a folder ending in `/`): a key limited to those folders instead of whole buckets.
+- `phron_storage_key` takes `folders` (a bucket and a folder ending in `/`): a key limited to those folders instead of whole buckets. An empty set is refused, and a key the API answers without those folders is deleted and the apply fails.
 
 ## 0.4.0
 

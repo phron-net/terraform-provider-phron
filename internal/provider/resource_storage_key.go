@@ -2,17 +2,20 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -79,7 +82,9 @@ func (r *storageKeyResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			},
 			"folders": schema.SetNestedAttribute{
 				Optional:    true,
-				Description: "Folders the key is limited to, instead of whole buckets: not together with bucket_names, and not with the \"full\" preset. Such a key cannot check that a bucket exists (HeadBucket answers 403). Unset: no folder limit.",
+				Description: "Folders the key is limited to, instead of whole buckets: not together with bucket_names, and not with the \"full\" preset. Such a key is refused the usual check that a bucket exists (HeadBucket). Unset: no folder limit. An empty set is refused.",
+				// An empty set would ask for a key with no folder limit, which reaches every bucket.
+				Validators: []validator.Set{setvalidator.SizeAtLeast(1)},
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"bucket_name": schema.StringAttribute{
@@ -202,6 +207,23 @@ func foldersToSet(in []*phronv1.StorageKeyFolder) types.Set {
 	return types.SetValueMust(storageKeyFolderType, elems)
 }
 
+// sameFolders reports whether both name the same folders, in any order.
+func sameFolders(a, b []*phronv1.StorageKeyFolder) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	named := make(map[[2]string]bool, len(a))
+	for _, f := range a {
+		named[[2]string{f.GetBucketName(), f.GetPrefix()}] = true
+	}
+	for _, f := range b {
+		if !named[[2]string{f.GetBucketName(), f.GetPrefix()}] {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *storageKeyResource) doCreate(ctx context.Context, m *storageKeyModel) error {
 	preset, err := presetToProto(m.Preset.ValueString())
 	if err != nil {
@@ -237,6 +259,16 @@ func (r *storageKeyResource) doCreate(ctx context.Context, m *storageKeyModel) e
 		return err
 	}
 	k := res.Msg.GetKey()
+	if !sameFolders(folders, k.GetFolders()) {
+		// A key that does not carry the folders asked for may reach more than was asked for: it does not stay.
+		if _, err := r.clients.Storage.DeleteStorageKey(ctx, connect.NewRequest(&phronv1.DeleteStorageKeyRequest{
+			KeyId:       k.GetId(),
+			WorkspaceId: m.WorkspaceID.ValueString(),
+		})); err != nil {
+			return fmt.Errorf("the key %s was created without the folders asked for and could not be deleted, delete it: %w", k.GetId(), err)
+		}
+		return errors.New("the API created the key without the folders asked for, so the key was deleted")
+	}
 	m.ID = types.StringValue(k.GetId())
 	m.AccessKeyID = types.StringValue(k.GetAccessKeyId())
 	m.SecretAccessKey = types.StringValue(res.Msg.GetSecretAccessKey())
