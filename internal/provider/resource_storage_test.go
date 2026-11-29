@@ -99,7 +99,7 @@ func (f *fakeStorageService) CreateStorageKey(_ context.Context, req *connect.Re
 	k := &phronv1.StorageKeyItem{
 		Id: "key-1", Name: req.Msg.GetName(), AccessKeyId: "AK123", Preset: req.Msg.GetPreset(),
 		BucketNames: req.Msg.GetBucketNames(), Status: phronv1.StorageKeyStatus_STORAGE_KEY_STATUS_ACTIVE, CreatedBy: "user-1",
-		OwnerKind: req.Msg.GetOwnerKind(),
+		OwnerKind: req.Msg.GetOwnerKind(), Folders: req.Msg.GetFolders(),
 	}
 	f.keys[k.Id] = k
 	return connect.NewResponse(&phronv1.CreateStorageKeyResponse{Key: k, SecretAccessKey: "s3cret"}), nil
@@ -269,6 +269,33 @@ func TestStorageKeyKeepsSecret(t *testing.T) {
 	gone, _ = r.doRead(ctx, m)
 	if !gone {
 		t.Fatal("a deleted key must be reported gone")
+	}
+}
+
+func TestStorageKeyFolders(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeStorageService()
+	r := &storageKeyResource{clients: newTestClients(t, nil, fake)}
+	folders := foldersToSet([]*phronv1.StorageKeyFolder{{BucketName: "t1-data", Prefix: "team-a/"}})
+	m := &storageKeyModel{
+		ID: types.StringUnknown(), Name: types.StringValue("ci"), Preset: types.StringValue("read_only_objects"),
+		BucketNames: types.SetNull(types.StringType), Folders: folders, ExpiresAt: types.StringNull(),
+		Location: types.StringNull(), WorkspaceID: types.StringNull(),
+		AccessKeyID: types.StringUnknown(), SecretAccessKey: types.StringUnknown(), Status: types.StringUnknown(), CreatedBy: types.StringUnknown(),
+	}
+	if err := r.doCreate(ctx, m); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	sent := fake.keys["key-1"].GetFolders()
+	if len(sent) != 1 || sent[0].GetBucketName() != "t1-data" || sent[0].GetPrefix() != "team-a/" {
+		t.Fatalf("folders sent: %v", sent)
+	}
+	if gone, err := r.doRead(ctx, m); err != nil || gone || !m.Folders.Equal(folders) || !m.BucketNames.IsNull() {
+		t.Fatalf("read: gone=%v err=%v model=%+v", gone, err, m)
+	}
+	m.Folders = foldersToSet([]*phronv1.StorageKeyFolder{{BucketName: "t1-data", Prefix: "team-a"}})
+	if err := r.doCreate(ctx, m); err == nil {
+		t.Fatal("a folder without its final slash must be refused")
 	}
 }
 

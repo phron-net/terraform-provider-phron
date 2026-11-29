@@ -3,9 +3,11 @@ package provider
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -34,6 +36,7 @@ type storageKeyModel struct {
 	Name            types.String `tfsdk:"name"`
 	Preset          types.String `tfsdk:"preset"`
 	BucketNames     types.Set    `tfsdk:"bucket_names"`
+	Folders         types.Set    `tfsdk:"folders"`
 	ExpiresAt       types.String `tfsdk:"expires_at"`
 	Location        types.String `tfsdk:"location"`
 	WorkspaceID     types.String `tfsdk:"workspace_id"`
@@ -72,6 +75,23 @@ func (r *storageKeyResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Optional:      true,
 				ElementType:   types.StringType,
 				Description:   "Full names of the buckets the key may reach. Unset: every bucket.",
+				PlanModifiers: []planmodifier.Set{setplanmodifier.RequiresReplace()},
+			},
+			"folders": schema.SetNestedAttribute{
+				Optional:    true,
+				Description: "Folders the key is limited to, instead of whole buckets: not together with bucket_names, and not with the \"full\" preset. Such a key cannot check that a bucket exists (HeadBucket answers 403). Unset: no folder limit.",
+				NestedObject: schema.NestedAttributeObject{
+					Attributes: map[string]schema.Attribute{
+						"bucket_name": schema.StringAttribute{
+							Required:    true,
+							Description: "The full name of the bucket.",
+						},
+						"prefix": schema.StringAttribute{
+							Required:    true,
+							Description: "The folder, ending in \"/\", such as \"team-a/\".",
+						},
+					},
+				},
 				PlanModifiers: []planmodifier.Set{setplanmodifier.RequiresReplace()},
 			},
 			"expires_at": schema.StringAttribute{
@@ -140,6 +160,48 @@ func presetToProto(s string) (phronv1.StoragePermissionPreset, error) {
 		fmt.Errorf("preset must be \"full\", \"read_write_objects\" or \"read_only_objects\", got %q", s)
 }
 
+type storageKeyFolderModel struct {
+	BucketName types.String `tfsdk:"bucket_name"`
+	Prefix     types.String `tfsdk:"prefix"`
+}
+
+var storageKeyFolderType = types.ObjectType{AttrTypes: map[string]attr.Type{
+	"bucket_name": types.StringType,
+	"prefix":      types.StringType,
+}}
+
+// setToFolders reads the configured folders. A folder must end in "/": the API stores one that does not with it, which
+// would leave the state different from the configuration.
+func setToFolders(ctx context.Context, s types.Set) ([]*phronv1.StorageKeyFolder, error) {
+	if s.IsNull() || s.IsUnknown() {
+		return nil, nil
+	}
+	var in []storageKeyFolderModel
+	if d := s.ElementsAs(ctx, &in, false); d.HasError() {
+		return nil, fmt.Errorf("reading folders: %s", d.Errors()[0].Detail())
+	}
+	out := make([]*phronv1.StorageKeyFolder, 0, len(in))
+	for _, f := range in {
+		prefix := f.Prefix.ValueString()
+		if !strings.HasSuffix(prefix, "/") {
+			return nil, fmt.Errorf("folder prefix %q must end with \"/\"", prefix)
+		}
+		out = append(out, &phronv1.StorageKeyFolder{BucketName: f.BucketName.ValueString(), Prefix: prefix})
+	}
+	return out, nil
+}
+
+func foldersToSet(in []*phronv1.StorageKeyFolder) types.Set {
+	elems := make([]attr.Value, 0, len(in))
+	for _, f := range in {
+		elems = append(elems, types.ObjectValueMust(storageKeyFolderType.AttrTypes, map[string]attr.Value{
+			"bucket_name": types.StringValue(f.GetBucketName()),
+			"prefix":      types.StringValue(f.GetPrefix()),
+		}))
+	}
+	return types.SetValueMust(storageKeyFolderType, elems)
+}
+
 func (r *storageKeyResource) doCreate(ctx context.Context, m *storageKeyModel) error {
 	preset, err := presetToProto(m.Preset.ValueString())
 	if err != nil {
@@ -149,7 +211,12 @@ func (r *storageKeyResource) doCreate(ctx context.Context, m *storageKeyModel) e
 	if err != nil {
 		return err
 	}
+	folders, err := setToFolders(ctx, m.Folders)
+	if err != nil {
+		return err
+	}
 	req := &phronv1.CreateStorageKeyRequest{
+		Folders:     folders,
 		Name:        m.Name.ValueString(),
 		Preset:      preset,
 		BucketNames: buckets,
@@ -216,6 +283,9 @@ func (r *storageKeyResource) doRead(ctx context.Context, m *storageKeyModel) (go
 		m.OwnerKind = types.StringValue(enumWord("STORAGE_KEY_OWNER_KIND_", k.GetOwnerKind().String()))
 		if len(k.GetBucketNames()) > 0 {
 			m.BucketNames = stringsToSet(k.GetBucketNames())
+		}
+		if len(k.GetFolders()) > 0 {
+			m.Folders = foldersToSet(k.GetFolders())
 		}
 		if k.GetExpiresAt() != nil && !m.ExpiresAt.IsNull() {
 			// Keep the configured text when it names the same instant.

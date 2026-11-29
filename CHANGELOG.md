@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- `phron_storage_key` takes `folders` (a bucket and a folder ending in `/`): a key limited to those folders instead of whole buckets.
+
 ## 0.4.0
 
 - `phron_storage_key` creates a Workspace Key (the API now requires every key to name its owner) and returns `owner_kind`.
