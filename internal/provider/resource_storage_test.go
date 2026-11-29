@@ -99,6 +99,7 @@ func (f *fakeStorageService) CreateStorageKey(_ context.Context, req *connect.Re
 	k := &phronv1.StorageKeyItem{
 		Id: "key-1", Name: req.Msg.GetName(), AccessKeyId: "AK123", Preset: req.Msg.GetPreset(),
 		BucketNames: req.Msg.GetBucketNames(), Status: phronv1.StorageKeyStatus_STORAGE_KEY_STATUS_ACTIVE, CreatedBy: "user-1",
+		OwnerKind: req.Msg.GetOwnerKind(),
 	}
 	f.keys[k.Id] = k
 	return connect.NewResponse(&phronv1.CreateStorageKeyResponse{Key: k, SecretAccessKey: "s3cret"}), nil
@@ -260,6 +261,9 @@ func TestStorageKeyKeepsSecret(t *testing.T) {
 	gone, err := r.doRead(ctx, m)
 	if err != nil || gone || m.SecretAccessKey.ValueString() != "s3cret" {
 		t.Fatalf("read: gone=%v err=%v secret=%q", gone, err, m.SecretAccessKey.ValueString())
+	}
+	if m.OwnerKind.ValueString() != "workspace" {
+		t.Fatalf("owner kind: %q", m.OwnerKind.ValueString())
 	}
 	delete(fake.keys, "key-1")
 	gone, _ = r.doRead(ctx, m)

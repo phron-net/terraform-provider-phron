@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- `phron_storage_key` creates a Workspace Key (the API now requires every key to name its owner) and returns `owner_kind`.
+- Requires `github.com/phron-net/api` v0.6.0.
+
 ## 0.3.2
 
 - `phron_custom_operating_system`: a copy (`source_custom_operating_system_id`) takes `cloud_init` and `login_user` from its source, so both are now computed when unset and no longer produce an "inconsistent result after apply"; the values the API returns are stored for every source.

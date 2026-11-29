@@ -41,6 +41,7 @@ type storageKeyModel struct {
 	SecretAccessKey types.String `tfsdk:"secret_access_key"`
 	Status          types.String `tfsdk:"status"`
 	CreatedBy       types.String `tfsdk:"created_by"`
+	OwnerKind       types.String `tfsdk:"owner_kind"`
 }
 
 func (r *storageKeyResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -105,7 +106,12 @@ func (r *storageKeyResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			},
 			"created_by": schema.StringAttribute{
 				Computed:      true,
-				Description:   "The member who created the key.",
+				Description:   "The member or API client that created the key.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"owner_kind": schema.StringAttribute{
+				Computed:      true,
+				Description:   "Who owns the key: workspace or personal. A key this provider creates is a Workspace Key, because an API client owns no key.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 		},
@@ -149,6 +155,8 @@ func (r *storageKeyResource) doCreate(ctx context.Context, m *storageKeyModel) e
 		BucketNames: buckets,
 		WorkspaceId: m.WorkspaceID.ValueString(),
 		Location:    m.Location.ValueString(),
+		// The provider signs in with an API client, which can create Workspace Keys only.
+		OwnerKind: phronv1.StorageKeyOwnerKind_STORAGE_KEY_OWNER_KIND_WORKSPACE,
 	}
 	if !m.ExpiresAt.IsNull() && !m.ExpiresAt.IsUnknown() {
 		t, err := time.Parse(time.RFC3339, m.ExpiresAt.ValueString())
@@ -167,6 +175,7 @@ func (r *storageKeyResource) doCreate(ctx context.Context, m *storageKeyModel) e
 	m.SecretAccessKey = types.StringValue(res.Msg.GetSecretAccessKey())
 	m.Status = types.StringValue(enumWord("STORAGE_KEY_STATUS_", k.GetStatus().String()))
 	m.CreatedBy = types.StringValue(k.GetCreatedBy())
+	m.OwnerKind = types.StringValue(enumWord("STORAGE_KEY_OWNER_KIND_", k.GetOwnerKind().String()))
 	return nil
 }
 
@@ -204,6 +213,7 @@ func (r *storageKeyResource) doRead(ctx context.Context, m *storageKeyModel) (go
 		m.AccessKeyID = types.StringValue(k.GetAccessKeyId())
 		m.Status = types.StringValue(enumWord("STORAGE_KEY_STATUS_", k.GetStatus().String()))
 		m.CreatedBy = types.StringValue(k.GetCreatedBy())
+		m.OwnerKind = types.StringValue(enumWord("STORAGE_KEY_OWNER_KIND_", k.GetOwnerKind().String()))
 		if len(k.GetBucketNames()) > 0 {
 			m.BucketNames = stringsToSet(k.GetBucketNames())
 		}

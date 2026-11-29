@@ -39,7 +39,8 @@ resource "phron_storage_key" "writer" {
 ### Read-Only
 
 - `access_key_id` (String) The S3 access key id.
-- `created_by` (String) The member who created the key.
+- `created_by` (String) The member or API client that created the key.
 - `id` (String) The key id.
+- `owner_kind` (String) Who owns the key: workspace or personal. A key this provider creates is a Workspace Key, because an API client owns no key.
 - `secret_access_key` (String, Sensitive) The S3 secret access key. Readable only at creation; kept in the state.
 - `status` (String) active, suspended or expired.
