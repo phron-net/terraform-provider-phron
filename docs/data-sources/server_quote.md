@@ -35,13 +35,16 @@ data "phron_server_quote" "web" {
 
 - `location` (String) The Location id; when empty, available is false.
 - `operating_system_id` (String) Also check the size against this Operating System's minimum disk.
+- `series_code` (String) Answer availability for this Server series only (needs location); empty means any series. An error for a code that is not a series in the Location or one that does not allow the tier.
 - `tier` (String) "shared" (default) or "dedicated".
+- `workspace_id` (String) The Workspace the Server would belong to: prices are in the currency of the Wallet that pays for it. Empty means the Organization's default Workspace.
 
 ### Read-Only
 
 - `available` (Boolean) Whether a Server of this size can be created now in the Location.
-- `backup_hourly_usd` (String) The hourly price of daily backups in USD.
-- `hourly_usd` (String) The hourly price in USD as a decimal string; empty when problems is not empty.
+- `backup_hourly_usd` (String) The hourly price of daily backups in the currency attribute (the _usd name is historical).
+- `currency` (String) The ISO 4217 code the prices are in: the currency of the Wallet that pays for the Workspace.
+- `hourly_usd` (String) The hourly price as a decimal string in the currency attribute (the _usd name is historical); empty when problems is not empty.
 - `id` (String) A description of the quoted size.
 - `own_prefix` (Boolean) Whether a Server of this size owns its own /64.
 - `problems` (List of String) Size rules the size breaks, as "field: reason".
