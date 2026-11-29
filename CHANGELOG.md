@@ -6,7 +6,7 @@
 - `phron_server` takes `custom_operating_system_id` as an alternative to `operating_system_id` (exactly one of the two); `operating_system_id` is now optional.
 - Resource `phron_private_network` (a layer 2 network between Servers of one Workspace and Location, free; create waits until it is ready, delete waits until it is gone, a rename is in place, location, range and IPv6 replace it).
 - `phron_server` takes `private_network_ids`, attached at creation. The API attaches and detaches only a stopped Server, so changing the set replaces the Server.
-- Requires `github.com/phron-net/api` v0.3.0.
+- Requires `github.com/phron-net/api` v0.5.0 (Server series, currency and zero-balance deletion-notice fields; no provider schema change).
 
 ## 0.1.0
 
