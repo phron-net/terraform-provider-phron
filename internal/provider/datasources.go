@@ -297,6 +297,7 @@ type storageOverviewModel struct {
 	MonthToDateCost    types.String    `tfsdk:"month_to_date_cost"`
 	Currency           types.String    `tfsdk:"currency"`
 	PricePerGBMonthUSD types.String    `tfsdk:"price_per_gb_month_usd"`
+	PricePerGBHour     types.String    `tfsdk:"price_per_gb_hour"`
 	MonthlyMinimum     types.String    `tfsdk:"monthly_minimum"`
 	WriteRequestsPrice types.String    `tfsdk:"price_per_million_write_requests"`
 	ReadRequestsPrice  types.String    `tfsdk:"price_per_million_read_requests"`
@@ -325,7 +326,8 @@ func (d *storageOverviewDataSource) Schema(_ context.Context, _ datasource.Schem
 			"key_count":                        schema.Int64Attribute{Computed: true, Description: "Number of Storage Access Keys."},
 			"month_to_date_cost":               schema.StringAttribute{Computed: true, Description: "Storage charges so far this calendar month, in the currency below."},
 			"currency":                         schema.StringAttribute{Computed: true, Description: "The ISO 4217 currency of month_to_date_cost."},
-			"price_per_gb_month_usd":           schema.StringAttribute{Computed: true, Description: "The price per GB-month in the pricing_currency (the _usd name is historical); empty while the Prices in that currency are not available."},
+			"price_per_gb_month_usd":           schema.StringAttribute{Computed: true, Description: "The price per GB-month in the pricing_currency (the _usd name is historical); empty while the Prices in that currency are not available. Kept for existing configurations; use price_per_gb_hour."},
+			"price_per_gb_hour":                schema.StringAttribute{Computed: true, Description: "The price per GB (1,000,000,000 bytes) per hour in the pricing_currency, to two significant figures; empty while the Prices in that currency are not available."},
 			"monthly_minimum":                  schema.StringAttribute{Computed: true, Description: "The monthly minimum charge in the pricing_currency; empty while the Prices in that currency are not available."},
 			"price_per_million_write_requests": schema.StringAttribute{Computed: true, Description: "The price per million write requests in the pricing_currency."},
 			"price_per_million_read_requests":  schema.StringAttribute{Computed: true, Description: "The price per million read requests in the pricing_currency."},
@@ -370,6 +372,7 @@ func (d *storageOverviewDataSource) Read(ctx context.Context, req datasource.Rea
 	m.MonthToDateCost = types.StringValue(o.GetUsage().GetMonthToDateCostUsd())
 	m.Currency = types.StringValue(o.GetUsage().GetCurrency())
 	m.PricePerGBMonthUSD = types.StringValue(o.GetPricing().GetPricePerGbMonthUsd())
+	m.PricePerGBHour = types.StringValue(o.GetPricing().GetPricePerGbHour())
 	m.MonthlyMinimum = types.StringValue(o.GetPricing().GetMonthlyMinimumUsd())
 	m.WriteRequestsPrice = types.StringValue(o.GetPricing().GetPricePerMillionWriteRequestsUsd())
 	m.ReadRequestsPrice = types.StringValue(o.GetPricing().GetPricePerMillionReadRequestsUsd())

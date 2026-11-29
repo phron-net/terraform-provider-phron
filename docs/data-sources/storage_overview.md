@@ -38,7 +38,8 @@ data "phron_storage_overview" "this" {
 - `month_to_date_cost` (String) Storage charges so far this calendar month, in the currency below.
 - `monthly_minimum` (String) The monthly minimum charge in the pricing_currency; empty while the Prices in that currency are not available.
 - `object_count` (Number) Number of objects.
-- `price_per_gb_month_usd` (String) The price per GB-month in the pricing_currency (the _usd name is historical); empty while the Prices in that currency are not available.
+- `price_per_gb_hour` (String) The price per GB (1,000,000,000 bytes) per hour in the pricing_currency, to two significant figures; empty while the Prices in that currency are not available.
+- `price_per_gb_month_usd` (String) The price per GB-month in the pricing_currency (the _usd name is historical); empty while the Prices in that currency are not available. Kept for existing configurations; use price_per_gb_hour.
 - `price_per_million_read_requests` (String) The price per million read requests in the pricing_currency.
 - `price_per_million_write_requests` (String) The price per million write requests in the pricing_currency.
 - `pricing_currency` (String) The ISO 4217 code every price here is in: the currency of the Wallet that pays for the Organization (USD while no Wallet pays). Can differ from currency, which is the billing currency of the cost so far.

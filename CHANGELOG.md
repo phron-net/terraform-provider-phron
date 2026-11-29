@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- `phron_storage_overview` returns `price_per_gb_hour`, the storage price per GB (1,000,000,000 bytes) per hour in `pricing_currency`, to two significant figures. `price_per_gb_month_usd` stays for existing configurations.
+- Requires `github.com/phron-net/api` v0.8.0.
+
 ## 0.5.0
 
 - `phron_storage_key` takes `folders` (a bucket and a folder ending in `/`): a key limited to those folders instead of whole buckets. An empty set is refused, and a key the API answers without those folders is deleted and the apply fails.
