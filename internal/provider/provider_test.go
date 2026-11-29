@@ -71,3 +71,19 @@ data "phron_locations" "all" {}
 		},
 	})
 }
+
+func TestSameKeyText(t *testing.T) {
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFMQ test"
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{
+		{key, key + "\n", true},
+		{key, key, true},
+		{key, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOTHER test\n", false},
+	} {
+		if got := sameKeyText(c.a, c.b); got != c.same {
+			t.Errorf("sameKeyText(%q, %q) = %v, want %v", c.a, c.b, got, c.same)
+		}
+	}
+}

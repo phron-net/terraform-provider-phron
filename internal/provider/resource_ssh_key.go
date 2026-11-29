@@ -56,7 +56,7 @@ func (r *sshKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"public_key": schema.StringAttribute{
 				Required:      true,
 				Description:   "The OpenSSH public key. Changing it replaces the key.",
-				PlanModifiers: replace,
+				PlanModifiers: []planmodifier.String{replaceUnlessSameKey()},
 			},
 			"fingerprint": schema.StringAttribute{
 				Computed:      true,
@@ -142,7 +142,7 @@ func (r *sshKeyResource) Read(ctx context.Context, req resource.ReadRequest, res
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
-// Update is never needed: every attribute forces a replacement.
+// Update only records a whitespace-only change of the key text: every other change forces a replacement.
 func (r *sshKeyResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var m sshKeyModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)

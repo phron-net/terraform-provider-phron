@@ -145,3 +145,20 @@ func replaceUnlessImported() planmodifier.String {
 		"Changing it replaces the resource, unless the state has no value (an imported resource).",
 	)
 }
+
+// replaceUnlessSameKey replaces the resource when the key text changes, ignoring surrounding whitespace. The API
+// returns a key trimmed, while file("key.pub") ends in a newline: without this, importing a key and planning replaced it
+// (and every Server in the plan that referenced it). A whitespace-only difference is an in-place update that changes
+// nothing in the API.
+func replaceUnlessSameKey() planmodifier.String {
+	return stringplanmodifier.RequiresReplaceIf(
+		func(_ context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
+			resp.RequiresReplace = !sameKeyText(req.StateValue.ValueString(), req.PlanValue.ValueString())
+		},
+		"Changing it replaces the resource, unless only whitespace around the key differs.",
+		"Changing it replaces the resource, unless only whitespace around the key differs.",
+	)
+}
+
+// sameKeyText reports whether two key texts differ at most by surrounding whitespace.
+func sameKeyText(a, b string) bool { return strings.TrimSpace(a) == strings.TrimSpace(b) }
