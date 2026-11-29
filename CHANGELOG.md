@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- `phron_custom_operating_system`: a copy (`source_custom_operating_system_id`) takes `cloud_init` and `login_user` from its source, so both are now computed when unset and no longer produce an "inconsistent result after apply"; the values the API returns are stored for every source.
+
 ## 0.3.1
 
 - `phron_ssh_key`: a whitespace-only difference in `public_key` (a trailing newline from `file()`) is no longer a replacement; an imported key used to plan a replace of the key and every Server using it.

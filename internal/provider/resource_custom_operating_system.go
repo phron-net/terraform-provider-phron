@@ -10,7 +10,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -120,15 +119,14 @@ func (r *customOSResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"cloud_init": schema.BoolAttribute{
 				Optional:      true,
 				Computed:      true,
-				Default:       booldefault.StaticBool(false),
-				Description:   "Whether the system runs cloud-init, so the platform's first-boot part (SSH keys, hostname, network) can be applied. Without it a Server boots the disk as it is, with no SSH key installed. Changed in place.",
+				Description:   "Whether the system runs cloud-init, so the platform's first-boot part (SSH keys, hostname, network) can be applied. Without it a Server boots the disk as it is, with no SSH key installed. Defaults to false, except for a copy of another Custom Operating System (source_custom_operating_system_id), which inherits it from its source and ignores a value set here. Changed in place.",
 				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"login_user": schema.StringAttribute{
-				Optional:    true,
-				Computed:    true,
-				Default:     stringdefault.StaticString(""),
-				Description: "The system's default user, required when cloud_init is true (at most 32 characters: lowercase letters, digits, hyphens and underscores). Changed in place.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				Description:   "The system's default user, required when cloud_init is true (at most 32 characters: lowercase letters, digits, hyphens and underscores). A copy of another Custom Operating System (source_custom_operating_system_id) inherits it from its source and ignores a value set here. Changed in place.",
 			},
 			"snapshot": schema.SingleNestedAttribute{
 				Optional:    true,
@@ -207,7 +205,7 @@ func (r *customOSResource) ValidateConfig(ctx context.Context, req resource.Vali
 		resp.Diagnostics.AddError("Exactly one source is required",
 			"Set exactly one of snapshot, bucket_object and source_custom_operating_system_id.")
 	}
-	if !m.CloudInit.IsUnknown() && m.CloudInit.ValueBool() && !m.LoginUser.IsUnknown() && m.LoginUser.ValueString() == "" {
+	if m.SourceCustomOSID.IsNull() && !m.CloudInit.IsUnknown() && m.CloudInit.ValueBool() && !m.LoginUser.IsUnknown() && m.LoginUser.ValueString() == "" {
 		resp.Diagnostics.AddAttributeError(path.Root("login_user"), "login_user is required", "login_user is required when cloud_init is true.")
 	}
 	if !m.Timeouts.IsNull() && !m.Timeouts.IsUnknown() {
@@ -374,10 +372,12 @@ func (r *customOSResource) doCreate(ctx context.Context, m *customOSModel) error
 		return err
 	}
 	applyCustomOS(m, created, false)
+	m.CloudInit, m.LoginUser = types.BoolValue(created.GetCloudInit()), types.StringValue(created.GetLoginUser())
 
 	final, err := r.waitCustomOS(ctx, created.GetId(), timeout)
 	if final != nil {
 		applyCustomOS(m, final, false)
+		m.CloudInit, m.LoginUser = types.BoolValue(final.GetCloudInit()), types.StringValue(final.GetLoginUser())
 	}
 	return err
 }
