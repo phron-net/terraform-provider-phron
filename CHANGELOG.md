@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- `phron_ssh_key`: a whitespace-only difference in `public_key` (a trailing newline from `file()`) is no longer a replacement; an imported key used to plan a replace of the key and every Server using it.
+
 ## 0.3.0
 
 - `phron_server` takes `series_code` (optional, computed): the Server series it is created in; changing it moves the Server to another series in place (`ChangeServerSeries`, with a restart).
