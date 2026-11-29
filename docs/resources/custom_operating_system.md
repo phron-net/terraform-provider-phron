@@ -63,10 +63,10 @@ resource "phron_server" "from_golden" {
 ### Optional
 
 - `bucket_object` (Attributes) Source: a raw or qcow2 disk image (not an ISO or an archive) in one of your own Object Storage buckets; you need read access to the bucket. Changing it replaces the resource. (see [below for nested schema](#nestedatt--bucket_object))
-- `cloud_init` (Boolean) Whether the system runs cloud-init, so the platform's first-boot part (SSH keys, hostname, network) can be applied. Without it a Server boots the disk as it is, with no SSH key installed. Changed in place.
+- `cloud_init` (Boolean) Whether the system runs cloud-init, so the platform's first-boot part (SSH keys, hostname, network) can be applied. Without it a Server boots the disk as it is, with no SSH key installed. Defaults to false, except for a copy of another Custom Operating System (source_custom_operating_system_id), which inherits it from its source and ignores a value set here. Changed in place.
 - `description` (String) A description. Changed in place.
 - `location` (String) The Location id it is stored in; a Server created from it lives there. Empty means the source's Location (a bucket object needs one; a Snapshot cannot be saved to another Location: copy a Custom Operating System instead). Changing it replaces the resource.
-- `login_user` (String) The system's default user, required when cloud_init is true (at most 32 characters: lowercase letters, digits, hyphens and underscores). Changed in place.
+- `login_user` (String) The system's default user, required when cloud_init is true (at most 32 characters: lowercase letters, digits, hyphens and underscores). A copy of another Custom Operating System (source_custom_operating_system_id) inherits it from its source and ignores a value set here. Changed in place.
 - `snapshot` (Attributes) Source: a Snapshot of a Server of your Organization. Exactly one of snapshot, bucket_object and source_custom_operating_system_id is required. Changing it replaces the resource. (see [below for nested schema](#nestedatt--snapshot))
 - `source_custom_operating_system_id` (String) Source: a copy of this READY Custom Operating System, optionally in another `location`. Changing it replaces the resource.
 - `timeouts` (Attributes) How long to wait. (see [below for nested schema](#nestedatt--timeouts))
