@@ -46,7 +46,7 @@ resource "phron_storage_key" "team_a" {
 
 - `bucket_names` (Set of String) Full names of the buckets the key may reach. Unset: every bucket.
 - `expires_at` (String) When the key expires, as an RFC 3339 timestamp. Unset: never.
-- `folders` (Attributes Set) Folders the key is limited to, instead of whole buckets: not together with bucket_names, and not with the "full" preset. Such a key cannot check that a bucket exists (HeadBucket answers 403). Unset: no folder limit. (see [below for nested schema](#nestedatt--folders))
+- `folders` (Attributes Set) Folders the key is limited to, instead of whole buckets: not together with bucket_names, and not with the "full" preset. Such a key is refused the usual check that a bucket exists (HeadBucket). Unset: no folder limit. An empty set is refused. (see [below for nested schema](#nestedatt--folders))
 - `location` (String) The Location id of the storage the key is for, when the Workspace has storage in more than one.
 - `workspace_id` (String) The Workspace of the storage. Empty means the Organization's default Workspace.
 
