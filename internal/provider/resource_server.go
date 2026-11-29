@@ -51,6 +51,7 @@ type serverModel struct {
 	Power               types.String `tfsdk:"power"`
 	IPv6Prefix          types.String `tfsdk:"ipv6_prefix"`
 	SSHAddress          types.String `tfsdk:"ssh_address"`
+	SeriesCode          types.String `tfsdk:"series_code"`
 }
 
 func (r *serverResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -108,6 +109,12 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					stringplanmodifier.UseStateForUnknown(),
 					stringplanmodifier.RequiresReplace(),
 				},
+			},
+			"series_code": schema.StringAttribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "The Server series (its code, for example \"I-SPR\") the Server runs in. Empty at creation: the platform picks a series with room. Set at creation, the platform places the Server in that series only and never substitutes another; a series with no room for the size fails the create. Changing it later moves the Server to a host of the other series in place, with a restart (the Server then sees the new series' processor); a series with no room fails the apply. A size change in the same apply is made in that restart. Left out of the configuration, it is only read back.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"tier": schema.StringAttribute{
 				Optional:      true,
@@ -221,6 +228,13 @@ func (m *serverModel) size() (*phronv1.ServerSize, error) {
 	}, nil
 }
 
+func (m *serverModel) sizeChangedFrom(prior *serverModel) bool {
+	return m.Tier.ValueString() != prior.Tier.ValueString() ||
+		m.VCPUs.ValueInt64() != prior.VCPUs.ValueInt64() ||
+		m.MemoryGiB.ValueInt64() != prior.MemoryGiB.ValueInt64() ||
+		m.DiskGiB.ValueInt64() != prior.DiskGiB.ValueInt64()
+}
+
 // applyServer copies what the API reports into the model. The computed
 // attributes are always set; with full, the configurable ones are taken from
 // the API too (Read), otherwise the plan's values stay (Create and Update).
@@ -231,6 +245,13 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	m.IPv6Prefix = types.StringValue(s.GetIpv6Prefix())
 	m.SSHAddress = types.StringValue(s.GetSshAddress())
 	m.WorkspaceID = types.StringValue(s.GetWorkspaceId())
+	// The series is empty exactly when the processor is not known yet; then
+	// the configured or previous value stays.
+	if sc := s.GetSeriesCode(); sc != "" {
+		m.SeriesCode = types.StringValue(sc)
+	} else if m.SeriesCode.IsUnknown() || m.SeriesCode.IsNull() {
+		m.SeriesCode = types.StringValue("")
+	}
 	if !full {
 		return
 	}
@@ -310,6 +331,7 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel) error {
 		WorkspaceId:             m.WorkspaceID.ValueString(),
 		UserData:                m.UserData.ValueString(),
 		PrivateNetworkIds:       networks,
+		SeriesCode:              m.SeriesCode.ValueString(),
 	}
 	var created *phronv1.Server
 	err = retryUnavailable(ctx, func() error {
@@ -385,14 +407,38 @@ func (r *serverResource) Read(ctx context.Context, req resource.ReadRequest, res
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
-// doUpdate resizes the Server. Everything else forces a replacement, so the
-// size is the only thing that can differ between state and plan.
+// doUpdate resizes the Server or moves it to another series. Everything else
+// forces a replacement, so the size and the series are the only things that
+// can differ between state and plan. A series change carries a changed size in
+// the same restart.
 func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior *serverModel) error {
 	size, err := plan.size()
 	if err != nil {
 		return err
 	}
 	id := prior.ID.ValueString()
+	if target := plan.SeriesCode.ValueString(); target != "" && target != prior.SeriesCode.ValueString() {
+		requestID, err := newRequestID()
+		if err != nil {
+			return err
+		}
+		change := &phronv1.ChangeServerSeriesRequest{ServerId: id, SeriesCode: target, RequestId: requestID}
+		if plan.sizeChangedFrom(prior) {
+			change.Size = size
+		}
+		res, err := r.clients.Server.ChangeServerSeries(ctx, connect.NewRequest(change))
+		if err != nil {
+			return err
+		}
+		applyServer(ctx, plan, res.Msg.GetServer(), false)
+		final, err := r.waitServer(ctx, id, "the series change to finish", func(s *phronv1.Server) bool {
+			return s.GetSeriesCode() == target && !s.GetResizing() && (s.GetState() == phronv1.ServerState_SERVER_STATE_RUNNING || s.GetState() == phronv1.ServerState_SERVER_STATE_STOPPED)
+		})
+		if final != nil {
+			applyServer(ctx, plan, final, false)
+		}
+		return err
+	}
 	res, err := r.clients.Server.ResizeServer(ctx, connect.NewRequest(&phronv1.ResizeServerRequest{ServerId: id, Size: size}))
 	if err != nil {
 		return err
@@ -416,7 +462,7 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 	}
 	plan.ID = prior.ID
 	if err := r.doUpdate(ctx, &plan, &prior); err != nil {
-		addErr(&resp.Diagnostics, "Resizing the Server failed", err)
+		addErr(&resp.Diagnostics, "Updating the Server failed", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)

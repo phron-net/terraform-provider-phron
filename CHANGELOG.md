@@ -1,12 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+- `phron_server` takes `series_code` (optional, computed): the Server series it is created in; changing it moves the Server to another series in place (`ChangeServerSeries`, with a restart).
+- `phron_server_quote` takes `series_code` and `workspace_id`, and returns `currency`, the ISO 4217 code of the prices (the currency of the Wallet that pays for the Workspace). `hourly_usd` and `backup_hourly_usd` keep their names and now hold the amount in that currency.
+- `phron_storage_overview` returns `pricing_currency` and `monthly_minimum`, `price_per_million_write_requests` and `price_per_million_read_requests`; `price_per_gb_month_usd` holds the amount in `pricing_currency`.
+- Requires `github.com/phron-net/api` v0.5.0.
+
+## 0.2.0
 
 - Resource `phron_custom_operating_system` (a bootable disk from a Snapshot, a bucket object or another Custom Operating System; create waits until it is ready, `timeouts.create` defaults to 30m) and data sources `phron_custom_operating_system` and `phron_custom_operating_systems`.
 - `phron_server` takes `custom_operating_system_id` as an alternative to `operating_system_id` (exactly one of the two); `operating_system_id` is now optional.
 - Resource `phron_private_network` (a layer 2 network between Servers of one Workspace and Location, free; create waits until it is ready, delete waits until it is gone, a rename is in place, location, range and IPv6 replace it).
 - `phron_server` takes `private_network_ids`, attached at creation. The API attaches and detaches only a stopped Server, so changing the set replaces the Server.
-- Requires `github.com/phron-net/api` v0.5.0 (Server series, currency and zero-balance deletion-notice fields; no provider schema change).
+- Requires `github.com/phron-net/api` v0.3.0.
 
 ## 0.1.0
 

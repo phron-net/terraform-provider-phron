@@ -183,6 +183,9 @@ type serverQuoteModel struct {
 	DiskGiB           types.Int64  `tfsdk:"disk_gib"`
 	Location          types.String `tfsdk:"location"`
 	OperatingSystemID types.String `tfsdk:"operating_system_id"`
+	SeriesCode        types.String `tfsdk:"series_code"`
+	WorkspaceID       types.String `tfsdk:"workspace_id"`
+	Currency          types.String `tfsdk:"currency"`
 	HourlyUSD         types.String `tfsdk:"hourly_usd"`
 	BackupHourlyUSD   types.String `tfsdk:"backup_hourly_usd"`
 	OwnPrefix         types.Bool   `tfsdk:"own_prefix"`
@@ -206,8 +209,11 @@ func (d *serverQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 			"disk_gib":            schema.Int64Attribute{Required: true, Description: "Disk in GiB."},
 			"location":            schema.StringAttribute{Optional: true, Description: "The Location id; when empty, available is false."},
 			"operating_system_id": schema.StringAttribute{Optional: true, Description: "Also check the size against this Operating System's minimum disk."},
-			"hourly_usd":          schema.StringAttribute{Computed: true, Description: "The hourly price in USD as a decimal string; empty when problems is not empty."},
-			"backup_hourly_usd":   schema.StringAttribute{Computed: true, Description: "The hourly price of daily backups in USD."},
+			"series_code":         schema.StringAttribute{Optional: true, Description: "Answer availability for this Server series only (needs location); empty means any series. An error for a code that is not a series in the Location or one that does not allow the tier."},
+			"workspace_id":        schema.StringAttribute{Optional: true, Description: "The Workspace the Server would belong to: prices are in the currency of the Wallet that pays for it. Empty means the Organization's default Workspace."},
+			"currency":            schema.StringAttribute{Computed: true, Description: "The ISO 4217 code the prices are in: the currency of the Wallet that pays for the Workspace."},
+			"hourly_usd":          schema.StringAttribute{Computed: true, Description: "The hourly price as a decimal string in the currency attribute (the _usd name is historical); empty when problems is not empty."},
+			"backup_hourly_usd":   schema.StringAttribute{Computed: true, Description: "The hourly price of daily backups in the currency attribute (the _usd name is historical)."},
 			"own_prefix":          schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size owns its own /64."},
 			"available":           schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size can be created now in the Location."},
 			"unavailable_reason":  schema.StringAttribute{Computed: true, Description: "Why not, when available is false."},
@@ -238,7 +244,9 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 			MemoryGib: int32(m.MemoryGiB.ValueInt64()),
 			DiskGib:   int32(m.DiskGiB.ValueInt64()),
 		},
-		Location: m.Location.ValueString(),
+		Location:    m.Location.ValueString(),
+		SeriesCode:  m.SeriesCode.ValueString(),
+		WorkspaceId: m.WorkspaceID.ValueString(),
 	}
 	if !m.OperatingSystemID.IsNull() {
 		os := m.OperatingSystemID.ValueString()
@@ -251,6 +259,7 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 	}
 	out := res.Msg
 	m.ID = types.StringValue(fmt.Sprintf("%s/%d/%d/%d/%s", tierFromProto(tier), q.Size.Vcpus, q.Size.MemoryGib, q.Size.DiskGib, q.Location))
+	m.Currency = types.StringValue(out.GetCurrency())
 	m.HourlyUSD = types.StringValue(out.GetPrice().GetHourlyUsd())
 	m.BackupHourlyUSD = types.StringValue(out.GetPrice().GetBackupHourlyUsd())
 	m.OwnPrefix = types.BoolValue(out.GetOwnPrefix())
@@ -288,6 +297,10 @@ type storageOverviewModel struct {
 	MonthToDateCost    types.String    `tfsdk:"month_to_date_cost"`
 	Currency           types.String    `tfsdk:"currency"`
 	PricePerGBMonthUSD types.String    `tfsdk:"price_per_gb_month_usd"`
+	MonthlyMinimum     types.String    `tfsdk:"monthly_minimum"`
+	WriteRequestsPrice types.String    `tfsdk:"price_per_million_write_requests"`
+	ReadRequestsPrice  types.String    `tfsdk:"price_per_million_read_requests"`
+	PricingCurrency    types.String    `tfsdk:"pricing_currency"`
 	Locations          []locationModel `tfsdk:"locations"`
 }
 
@@ -299,20 +312,24 @@ func (d *storageOverviewDataSource) Schema(_ context.Context, _ datasource.Schem
 	resp.Schema = schema.Schema{
 		Description: "The state, endpoint, usage and price of a Workspace's Object Storage. Safe to read before any storage exists (state \"not_created\").",
 		Attributes: map[string]schema.Attribute{
-			"id":                     schema.StringAttribute{Computed: true, Description: "The Workspace id the overview describes."},
-			"workspace_id":           schema.StringAttribute{Optional: true, Description: "The Workspace; empty means the Organization's default Workspace."},
-			"location":               schema.StringAttribute{Optional: true, Description: "The Location of the storage, when the Workspace has storage in more than one."},
-			"state":                  schema.StringAttribute{Computed: true, Description: "The storage state, for example \"active\" or \"not_created\"."},
-			"endpoint_url":           schema.StringAttribute{Computed: true, Description: "The S3 endpoint; empty until the storage exists."},
-			"region":                 schema.StringAttribute{Computed: true, Description: "The S3 signing region."},
-			"bucket_name_prefix":     schema.StringAttribute{Computed: true, Description: "The text every bucket name of a shared Cell starts with."},
-			"stored_bytes":           schema.Int64Attribute{Computed: true, Description: "Logical stored bytes (what is billed)."},
-			"object_count":           schema.Int64Attribute{Computed: true, Description: "Number of objects."},
-			"bucket_count":           schema.Int64Attribute{Computed: true, Description: "Number of buckets."},
-			"key_count":              schema.Int64Attribute{Computed: true, Description: "Number of Storage Access Keys."},
-			"month_to_date_cost":     schema.StringAttribute{Computed: true, Description: "Storage charges so far this calendar month, in the currency below."},
-			"currency":               schema.StringAttribute{Computed: true, Description: "The ISO 4217 currency of month_to_date_cost."},
-			"price_per_gb_month_usd": schema.StringAttribute{Computed: true, Description: "The price per GB-month in USD."},
+			"id":                               schema.StringAttribute{Computed: true, Description: "The Workspace id the overview describes."},
+			"workspace_id":                     schema.StringAttribute{Optional: true, Description: "The Workspace; empty means the Organization's default Workspace."},
+			"location":                         schema.StringAttribute{Optional: true, Description: "The Location of the storage, when the Workspace has storage in more than one."},
+			"state":                            schema.StringAttribute{Computed: true, Description: "The storage state, for example \"active\" or \"not_created\"."},
+			"endpoint_url":                     schema.StringAttribute{Computed: true, Description: "The S3 endpoint; empty until the storage exists."},
+			"region":                           schema.StringAttribute{Computed: true, Description: "The S3 signing region."},
+			"bucket_name_prefix":               schema.StringAttribute{Computed: true, Description: "The text every bucket name of a shared Cell starts with."},
+			"stored_bytes":                     schema.Int64Attribute{Computed: true, Description: "Logical stored bytes (what is billed)."},
+			"object_count":                     schema.Int64Attribute{Computed: true, Description: "Number of objects."},
+			"bucket_count":                     schema.Int64Attribute{Computed: true, Description: "Number of buckets."},
+			"key_count":                        schema.Int64Attribute{Computed: true, Description: "Number of Storage Access Keys."},
+			"month_to_date_cost":               schema.StringAttribute{Computed: true, Description: "Storage charges so far this calendar month, in the currency below."},
+			"currency":                         schema.StringAttribute{Computed: true, Description: "The ISO 4217 currency of month_to_date_cost."},
+			"price_per_gb_month_usd":           schema.StringAttribute{Computed: true, Description: "The price per GB-month in the pricing_currency (the _usd name is historical); empty while the Prices in that currency are not available."},
+			"monthly_minimum":                  schema.StringAttribute{Computed: true, Description: "The monthly minimum charge in the pricing_currency; empty while the Prices in that currency are not available."},
+			"price_per_million_write_requests": schema.StringAttribute{Computed: true, Description: "The price per million write requests in the pricing_currency."},
+			"price_per_million_read_requests":  schema.StringAttribute{Computed: true, Description: "The price per million read requests in the pricing_currency."},
+			"pricing_currency":                 schema.StringAttribute{Computed: true, Description: "The ISO 4217 code every price here is in: the currency of the Wallet that pays for the Organization (USD while no Wallet pays). Can differ from currency, which is the billing currency of the cost so far."},
 			"locations": schema.ListNestedAttribute{
 				Computed:     true,
 				Description:  "Every Location, with whether new storage can be created there now.",
@@ -353,6 +370,10 @@ func (d *storageOverviewDataSource) Read(ctx context.Context, req datasource.Rea
 	m.MonthToDateCost = types.StringValue(o.GetUsage().GetMonthToDateCostUsd())
 	m.Currency = types.StringValue(o.GetUsage().GetCurrency())
 	m.PricePerGBMonthUSD = types.StringValue(o.GetPricing().GetPricePerGbMonthUsd())
+	m.MonthlyMinimum = types.StringValue(o.GetPricing().GetMonthlyMinimumUsd())
+	m.WriteRequestsPrice = types.StringValue(o.GetPricing().GetPricePerMillionWriteRequestsUsd())
+	m.ReadRequestsPrice = types.StringValue(o.GetPricing().GetPricePerMillionReadRequestsUsd())
+	m.PricingCurrency = types.StringValue(o.GetPricing().GetCurrency())
 	m.Locations = locationsFrom(o.GetLocations())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
