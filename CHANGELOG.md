@@ -3,6 +3,7 @@
 ## 0.5.0
 
 - `phron_storage_key` takes `folders` (a bucket and a folder ending in `/`): a key limited to those folders instead of whole buckets. An empty set is refused, and a key the API answers without those folders is deleted and the apply fails.
+- `phron_storage_key` refuses `bucket_names = []`, which asked for a key reaching every bucket. Omit `bucket_names` for that.
 
 ## 0.4.0
 

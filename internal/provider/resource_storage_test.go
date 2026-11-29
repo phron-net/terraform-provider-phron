@@ -318,26 +318,38 @@ func TestStorageKeyFolders(t *testing.T) {
 	}
 }
 
-func TestStorageKeyRefusesAnEmptyFolderSet(t *testing.T) {
+func TestStorageKeyRefusesAnEmptyScopeSet(t *testing.T) {
 	ctx := context.Background()
 	resp := &resource.SchemaResponse{}
 	(&storageKeyResource{}).Schema(ctx, resource.SchemaRequest{}, resp)
 	folders, ok := resp.Schema.Attributes["folders"].(schema.SetNestedAttribute)
-	if !ok || len(folders.Validators) == 0 {
-		t.Fatalf("folders has no validator: %#v", resp.Schema.Attributes["folders"])
+	if !ok {
+		t.Fatalf("folders: %#v", resp.Schema.Attributes["folders"])
+	}
+	buckets, ok := resp.Schema.Attributes["bucket_names"].(schema.SetAttribute)
+	if !ok {
+		t.Fatalf("bucket_names: %#v", resp.Schema.Attributes["bucket_names"])
 	}
 	for _, value := range []struct {
-		set     types.Set
-		refused bool
+		name       string
+		validators []validator.Set
+		set        types.Set
+		refused    bool
 	}{
-		{types.SetValueMust(storageKeyFolderType, nil), true},
-		{types.SetNull(storageKeyFolderType), false},
-		{foldersToSet([]*phronv1.StorageKeyFolder{{BucketName: "t1-data", Prefix: "team-a/"}}), false},
+		{"folders", folders.Validators, types.SetValueMust(storageKeyFolderType, nil), true},
+		{"folders", folders.Validators, types.SetNull(storageKeyFolderType), false},
+		{"folders", folders.Validators, foldersToSet([]*phronv1.StorageKeyFolder{{BucketName: "t1-data", Prefix: "team-a/"}}), false},
+		{"bucket_names", buckets.Validators, stringsToSet(nil), true},
+		{"bucket_names", buckets.Validators, types.SetNull(types.StringType), false},
+		{"bucket_names", buckets.Validators, stringsToSet([]string{"t1-data"}), false},
 	} {
+		if len(value.validators) == 0 {
+			t.Fatalf("%s has no validator", value.name)
+		}
 		out := &validator.SetResponse{}
-		folders.Validators[0].ValidateSet(ctx, validator.SetRequest{Path: path.Root("folders"), ConfigValue: value.set}, out)
+		value.validators[0].ValidateSet(ctx, validator.SetRequest{Path: path.Root(value.name), ConfigValue: value.set}, out)
 		if out.Diagnostics.HasError() != value.refused {
-			t.Fatalf("%v: refused=%v, diagnostics=%v", value.set, value.refused, out.Diagnostics)
+			t.Fatalf("%s %v: refused=%v, diagnostics=%v", value.name, value.set, value.refused, out.Diagnostics)
 		}
 	}
 }

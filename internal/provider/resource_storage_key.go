@@ -75,9 +75,11 @@ func (r *storageKeyResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				PlanModifiers: replace,
 			},
 			"bucket_names": schema.SetAttribute{
-				Optional:      true,
-				ElementType:   types.StringType,
-				Description:   "Full names of the buckets the key may reach. Unset: every bucket.",
+				Optional:    true,
+				ElementType: types.StringType,
+				Description: "Full names of the buckets the key may reach. Unset: every bucket. An empty set is refused.",
+				// An empty set would ask for a key with no limit, which reaches every bucket.
+				Validators:    []validator.Set{setvalidator.SizeAtLeast(1)},
 				PlanModifiers: []planmodifier.Set{setplanmodifier.RequiresReplace()},
 			},
 			"folders": schema.SetNestedAttribute{
