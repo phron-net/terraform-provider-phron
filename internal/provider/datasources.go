@@ -209,7 +209,7 @@ func (d *serverQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 			"disk_gib":            schema.Int64Attribute{Required: true, Description: "Disk in GiB."},
 			"location":            schema.StringAttribute{Optional: true, Description: "The Location id; when empty, available is false."},
 			"operating_system_id": schema.StringAttribute{Optional: true, Description: "Also check the size against this Operating System's minimum disk."},
-			"series_code":         schema.StringAttribute{Optional: true, Description: "Answer availability for this Server series only (needs location); empty means any series. An error for a code that is not a series in the Location or one that does not allow the tier."},
+			"series_code":         schema.StringAttribute{Optional: true, Description: "The Server series the price and availability are answered for (availability needs location); empty means the standard series, \"I-SPR\". An error for a code that is not a series in the Location or one that does not allow the tier."},
 			"workspace_id":        schema.StringAttribute{Optional: true, Description: "The Workspace the Server would belong to: prices are in the currency of the Wallet that pays for it. Empty means the Organization's default Workspace."},
 			"currency":            schema.StringAttribute{Computed: true, Description: "The ISO 4217 code the prices are in: the currency of the Wallet that pays for the Workspace."},
 			"hourly_usd":          schema.StringAttribute{Computed: true, Description: "The hourly price as a decimal string in the currency attribute (the _usd name is historical); empty when problems is not empty."},

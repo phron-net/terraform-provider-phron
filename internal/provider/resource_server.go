@@ -113,7 +113,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"series_code": schema.StringAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "The Server series (its code, for example \"I-SPR\") the Server runs in. Empty at creation: the platform picks a series with room. Set at creation, the platform places the Server in that series only and never substitutes another; a series with no room for the size fails the create. Changing it later moves the Server to a host of the other series in place, with a restart (the Server then sees the new series' processor); a series with no room fails the apply. A size change in the same apply is made in that restart. Left out of the configuration, it is only read back.",
+				Description:   "The Server series (its code, for example \"I-SPR\") the Server runs in. Empty at creation: the standard series, \"I-SPR\". Set at creation, the platform places the Server in that series only and never substitutes another; a series with no room for the size fails the create. vCPU prices differ between series, and a series other than the standard one may have limited availability. Changing it later moves the Server to a host of the other series in place, with a restart (the Server then sees the new series' processor); a series with no room fails the apply. A size change in the same apply is made in that restart. Left out of the configuration, it is only read back.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"tier": schema.StringAttribute{

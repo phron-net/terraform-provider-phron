@@ -35,7 +35,7 @@ data "phron_server_quote" "web" {
 
 - `location` (String) The Location id; when empty, available is false.
 - `operating_system_id` (String) Also check the size against this Operating System's minimum disk.
-- `series_code` (String) Answer availability for this Server series only (needs location); empty means any series. An error for a code that is not a series in the Location or one that does not allow the tier.
+- `series_code` (String) The Server series the price and availability are answered for (availability needs location); empty means the standard series, "I-SPR". An error for a code that is not a series in the Location or one that does not allow the tier.
 - `tier` (String) "shared" (default) or "dedicated".
 - `workspace_id` (String) The Workspace the Server would belong to: prices are in the currency of the Wallet that pays for it. Empty means the Organization's default Workspace.
 

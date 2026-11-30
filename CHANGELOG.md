@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- vCPU prices depend on the Server series. A `phron_server` or `phron_server_quote` that names no `series_code` now means the standard series, `I-SPR`.
+- Requires `github.com/phron-net/api` v0.12.0.
+
 ## 0.6.0
 
 - `phron_storage_overview` returns `price_per_gb_hour`, the storage price per GB (1,000,000,000 bytes) per hour in `pricing_currency`, to two significant figures. `price_per_gb_month_usd` stays for existing configurations.
