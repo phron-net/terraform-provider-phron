@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- `phron_storage_overview` returns `price_per_tb_egress_internet`, the price per TB (1,000,000,000,000 bytes) of data sent from Object Storage to the internet, in `pricing_currency`. Data sent to a Phron Server is not charged.
+
 ## 0.7.0
 
 - vCPU prices depend on the Server series. A `phron_server` or `phron_server_quote` that names no `series_code` now means the standard series, `I-SPR`.

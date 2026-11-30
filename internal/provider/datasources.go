@@ -301,6 +301,7 @@ type storageOverviewModel struct {
 	MonthlyMinimum     types.String    `tfsdk:"monthly_minimum"`
 	WriteRequestsPrice types.String    `tfsdk:"price_per_million_write_requests"`
 	ReadRequestsPrice  types.String    `tfsdk:"price_per_million_read_requests"`
+	EgressPrice        types.String    `tfsdk:"price_per_tb_egress_internet"`
 	PricingCurrency    types.String    `tfsdk:"pricing_currency"`
 	Locations          []locationModel `tfsdk:"locations"`
 }
@@ -331,6 +332,7 @@ func (d *storageOverviewDataSource) Schema(_ context.Context, _ datasource.Schem
 			"monthly_minimum":                  schema.StringAttribute{Computed: true, Description: "The monthly minimum charge in the pricing_currency; empty while the Prices in that currency are not available."},
 			"price_per_million_write_requests": schema.StringAttribute{Computed: true, Description: "The price per million write requests in the pricing_currency."},
 			"price_per_million_read_requests":  schema.StringAttribute{Computed: true, Description: "The price per million read requests in the pricing_currency."},
+			"price_per_tb_egress_internet":     schema.StringAttribute{Computed: true, Description: "The price per TB (1,000,000,000,000 bytes) of data sent from Object Storage to the internet, in the pricing_currency (data sent to a Phron Server is not charged); empty while the Prices in that currency are not available."},
 			"pricing_currency":                 schema.StringAttribute{Computed: true, Description: "The ISO 4217 code every price here is in: the currency of the Wallet that pays for the Organization (USD while no Wallet pays). Can differ from currency, which is the billing currency of the cost so far."},
 			"locations": schema.ListNestedAttribute{
 				Computed:     true,
@@ -376,6 +378,7 @@ func (d *storageOverviewDataSource) Read(ctx context.Context, req datasource.Rea
 	m.MonthlyMinimum = types.StringValue(o.GetPricing().GetMonthlyMinimumUsd())
 	m.WriteRequestsPrice = types.StringValue(o.GetPricing().GetPricePerMillionWriteRequestsUsd())
 	m.ReadRequestsPrice = types.StringValue(o.GetPricing().GetPricePerMillionReadRequestsUsd())
+	m.EgressPrice = types.StringValue(o.GetPricing().GetPricePerTbEgressInternet())
 	m.PricingCurrency = types.StringValue(o.GetPricing().GetCurrency())
 	m.Locations = locationsFrom(o.GetLocations())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)

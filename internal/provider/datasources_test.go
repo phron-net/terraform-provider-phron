@@ -21,7 +21,7 @@ type fakeOverviewService struct {
 
 func (fakeOverviewService) GetStorageOverview(_ context.Context, _ *connect.Request[phronv1.GetStorageOverviewRequest]) (*connect.Response[phronv1.GetStorageOverviewResponse], error) {
 	return connect.NewResponse(&phronv1.GetStorageOverviewResponse{
-		Pricing: &phronv1.StoragePricing{PricePerGbHour: "0.000010", PricePerGbMonthUsd: "0.0073", Currency: "EUR"},
+		Pricing: &phronv1.StoragePricing{PricePerGbHour: "0.000010", PricePerGbMonthUsd: "0.0073", PricePerTbEgressInternet: "1.00", Currency: "EUR"},
 	}), nil
 }
 
@@ -47,7 +47,7 @@ func TestStorageOverviewPrices(t *testing.T) {
 	}
 
 	// The rate keeps every digit the API sent, trailing zeros included.
-	for name, want := range map[string]string{"price_per_gb_hour": "0.000010", "price_per_gb_month_usd": "0.0073", "pricing_currency": "EUR"} {
+	for name, want := range map[string]string{"price_per_gb_hour": "0.000010", "price_per_gb_month_usd": "0.0073", "price_per_tb_egress_internet": "1.00", "pricing_currency": "EUR"} {
 		var got types.String
 		if diags := resp.State.GetAttribute(ctx, path.Root(name), &got); diags.HasError() {
 			t.Fatalf("%s: %v", name, diags)

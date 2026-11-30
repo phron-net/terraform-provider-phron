@@ -42,6 +42,7 @@ data "phron_storage_overview" "this" {
 - `price_per_gb_month_usd` (String) The price per GB-month in the pricing_currency (the _usd name is historical); empty while the Prices in that currency are not available. Kept for existing configurations; use price_per_gb_hour.
 - `price_per_million_read_requests` (String) The price per million read requests in the pricing_currency.
 - `price_per_million_write_requests` (String) The price per million write requests in the pricing_currency.
+- `price_per_tb_egress_internet` (String) The price per TB (1,000,000,000,000 bytes) of data sent from Object Storage to the internet, in the pricing_currency (data sent to a Phron Server is not charged); empty while the Prices in that currency are not available.
 - `pricing_currency` (String) The ISO 4217 code every price here is in: the currency of the Wallet that pays for the Organization (USD while no Wallet pays). Can differ from currency, which is the billing currency of the cost so far.
 - `region` (String) The S3 signing region.
 - `state` (String) The storage state, for example "active" or "not_created".
