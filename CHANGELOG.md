@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - vCPU prices depend on the Server series. A `phron_server` or `phron_server_quote` that names no `series_code` now means the standard series, `I-SPR`.
 - Requires `github.com/phron-net/api` v0.12.0.
