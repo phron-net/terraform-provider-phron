@@ -33,12 +33,12 @@ data "phron_custom_operating_system" "golden" {
 - `cloud_init` (Boolean) Whether the system runs cloud-init.
 - `created_at` (String) When it was created (RFC 3339, UTC).
 - `description` (String) The description.
+- `disk_backup` (Attributes) The source, when it is an on-demand disk backup. (see [below for nested schema](#nestedatt--disk_backup))
 - `failure_reason` (String) Why the import failed; empty unless the state is "failed".
 - `location` (String) The Location id it is stored in.
 - `login_user` (String) The user the SSH keys are installed for when cloud_init is true.
 - `min_disk_gib` (Number) The smallest disk, in GiB, a Server created from it can have.
 - `size_bytes` (Number) The disk's size in bytes; zero until the import knows it.
-- `snapshot` (Attributes) The source, when it is a Snapshot. (see [below for nested schema](#nestedatt--snapshot))
 - `source_custom_operating_system_id` (String) The source, when it is a copy of another Custom Operating System.
 - `state` (String) "importing", "ready" or "failed".
 
@@ -51,10 +51,10 @@ Read-Only:
 - `object_key` (String) The object's key.
 
 
-<a id="nestedatt--snapshot"></a>
-### Nested Schema for `snapshot`
+<a id="nestedatt--disk_backup"></a>
+### Nested Schema for `disk_backup`
 
 Read-Only:
 
-- `server_id` (String) The Server the Snapshot was taken of.
-- `snapshot_id` (String) The Snapshot id.
+- `disk_backup_id` (String) The disk backup id.
+- `server_id` (String) The Server the disk backup was taken of.

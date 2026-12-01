@@ -59,8 +59,8 @@ func (f *fakeCustomOSService) CreateCustomOperatingSystem(_ context.Context, req
 		CreatedAt:   timestamppb.New(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)),
 	}
 	switch s := m.GetSource().(type) {
-	case *phronv1.CreateCustomOperatingSystemRequest_Snapshot:
-		c.Source = &phronv1.CustomOperatingSystem_Snapshot{Snapshot: s.Snapshot}
+	case *phronv1.CreateCustomOperatingSystemRequest_DiskBackup:
+		c.Source = &phronv1.CustomOperatingSystem_DiskBackup{DiskBackup: s.DiskBackup}
 	case *phronv1.CreateCustomOperatingSystemRequest_BucketObject:
 		c.Source = &phronv1.CustomOperatingSystem_BucketObject{BucketObject: s.BucketObject}
 	case *phronv1.CreateCustomOperatingSystemRequest_CustomOperatingSystemId:
@@ -125,7 +125,7 @@ func testCustomOSModel() *customOSModel {
 		Location:         types.StringValue("fsn"),
 		CloudInit:        types.BoolValue(true),
 		LoginUser:        types.StringValue("ubuntu"),
-		Snapshot:         types.ObjectNull(cosSnapshotAttrTypes),
+		DiskBackup:       types.ObjectNull(cosDiskBackupAttrTypes),
 		BucketObject:     types.ObjectValueMust(cosBucketAttrTypes, map[string]attr.Value{"bucket": types.StringValue("images"), "object_key": types.StringValue("golden.qcow2")}),
 		SourceCustomOSID: types.StringNull(),
 		State:            types.StringUnknown(),
@@ -176,7 +176,7 @@ func TestCustomOSLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	applyCustomOS(&read, got.Msg.GetCustomOperatingSystem(), true)
-	if read.BucketObject.IsNull() || !read.Snapshot.IsNull() || !read.SourceCustomOSID.IsNull() || read.Name.ValueString() != "golden-2" {
+	if read.BucketObject.IsNull() || !read.DiskBackup.IsNull() || !read.SourceCustomOSID.IsNull() || read.Name.ValueString() != "golden-2" {
 		t.Fatalf("read mapped wrongly: %+v", read)
 	}
 }

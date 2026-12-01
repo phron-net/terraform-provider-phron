@@ -2,6 +2,14 @@
 
 ## 0.9.0
 
+Breaking, following the API's new names for the copies of a Server's disk: a scheduled disk backup (taken daily) and an on-demand disk backup (previously "Snapshot"). Update configurations and `terraform state` uses accordingly; there are no aliases.
+
+- `phron_server`: `restore_from_backup_id` is now `restore_from_disk_backup_id`.
+- `phron_custom_operating_system` (resource and data sources): the `snapshot` source block is now `disk_backup`, and its `snapshot_id` is now `disk_backup_id`.
+- `phron_server_quote`: `backup_hourly_usd` is now `scheduled_disk_backup_hourly_usd`.
+
+## Unreleased
+
 - Breaking: `phron_storage_overview` no longer has `monthly_minimum`. Object Storage has no monthly minimum charge, so the attribute was always empty. Remove any reference to it.
 - Requires `github.com/phron-net/api` v0.14.0.
 

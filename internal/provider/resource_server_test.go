@@ -110,22 +110,22 @@ func (f *fakeServerService) DeleteServer(_ context.Context, req *connect.Request
 
 func testServerModel() *serverModel {
 	return &serverModel{
-		ID:                  types.StringUnknown(),
-		Name:                types.StringValue("web"),
-		OperatingSystemID:   types.StringValue("debian-13"),
-		SSHKeyIDs:           stringsToSet([]string{"key-1"}),
-		Location:            types.StringValue("fsn"),
-		WorkspaceID:         types.StringUnknown(),
-		Tier:                types.StringValue("shared"),
-		VCPUs:               types.Int64Value(2),
-		MemoryGiB:           types.Int64Value(4),
-		DiskGiB:             types.Int64Value(40),
-		UserData:            types.StringValue("#cloud-config\npackages: [htop]\n"),
-		RestoreFromBackupID: types.StringNull(),
-		State:               types.StringUnknown(),
-		Power:               types.StringUnknown(),
-		IPv6Prefix:          types.StringUnknown(),
-		SSHAddress:          types.StringUnknown(),
+		ID:                      types.StringUnknown(),
+		Name:                    types.StringValue("web"),
+		OperatingSystemID:       types.StringValue("debian-13"),
+		SSHKeyIDs:               stringsToSet([]string{"key-1"}),
+		Location:                types.StringValue("fsn"),
+		WorkspaceID:             types.StringUnknown(),
+		Tier:                    types.StringValue("shared"),
+		VCPUs:                   types.Int64Value(2),
+		MemoryGiB:               types.Int64Value(4),
+		DiskGiB:                 types.Int64Value(40),
+		UserData:                types.StringValue("#cloud-config\npackages: [htop]\n"),
+		RestoreFromDiskBackupID: types.StringNull(),
+		State:                   types.StringUnknown(),
+		Power:                   types.StringUnknown(),
+		IPv6Prefix:              types.StringUnknown(),
+		SSHAddress:              types.StringUnknown(),
 	}
 }
 

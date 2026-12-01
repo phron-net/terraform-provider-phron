@@ -3,12 +3,12 @@
 page_title: "phron_custom_operating_system Resource - phron"
 subcategory: ""
 description: |-
-  A Custom Operating System: a bootable disk saved from a Snapshot, an object in one of your own Object Storage buckets, or another Custom Operating System, that Servers of its Workspace can be created from (custom_operating_system_id of phron_server). It is billed by its stored GiB for as long as it exists, from the moment the import is accepted. Creating it waits until it is ready; deleting it deletes the disk for good (Servers already created from it keep their own disks).
+  A Custom Operating System: a bootable disk saved from an on-demand disk backup, an object in one of your own Object Storage buckets, or another Custom Operating System, that Servers of its Workspace can be created from (custom_operating_system_id of phron_server). It is billed by its stored GiB for as long as it exists, from the moment the import is accepted. Creating it waits until it is ready; deleting it deletes the disk for good (Servers already created from it keep their own disks).
 ---
 
 # phron_custom_operating_system (Resource)
 
-A Custom Operating System: a bootable disk saved from a Snapshot, an object in one of your own Object Storage buckets, or another Custom Operating System, that Servers of its Workspace can be created from (`custom_operating_system_id` of phron_server). It is billed by its stored GiB for as long as it exists, from the moment the import is accepted. Creating it waits until it is ready; deleting it deletes the disk for good (Servers already created from it keep their own disks).
+A Custom Operating System: a bootable disk saved from an on-demand disk backup, an object in one of your own Object Storage buckets, or another Custom Operating System, that Servers of its Workspace can be created from (`custom_operating_system_id` of phron_server). It is billed by its stored GiB for as long as it exists, from the moment the import is accepted. Creating it waits until it is ready; deleting it deletes the disk for good (Servers already created from it keep their own disks).
 
 ## Example Usage
 
@@ -34,9 +34,9 @@ resource "phron_custom_operating_system" "golden" {
 
 # Other sources, exactly one per resource:
 #
-#   snapshot = {
-#     server_id   = phron_server.web.id
-#     snapshot_id = "..." # a READY Snapshot of that Server
+#   disk_backup = {
+#     server_id      = phron_server.web.id
+#     disk_backup_id = "..." # a READY on-demand disk backup of that Server
 #   }
 #
 #   source_custom_operating_system_id = phron_custom_operating_system.golden.id # a copy, optionally in another location
@@ -65,9 +65,9 @@ resource "phron_server" "from_golden" {
 - `bucket_object` (Attributes) Source: a raw or qcow2 disk image (not an ISO or an archive) in one of your own Object Storage buckets; you need read access to the bucket. Changing it replaces the resource. (see [below for nested schema](#nestedatt--bucket_object))
 - `cloud_init` (Boolean) Whether the system runs cloud-init, so the platform's first-boot part (SSH keys, hostname, network) can be applied. Without it a Server boots the disk as it is, with no SSH key installed. Defaults to false, except for a copy of another Custom Operating System (source_custom_operating_system_id), which inherits it from its source and ignores a value set here. Changed in place.
 - `description` (String) A description. Changed in place.
-- `location` (String) The Location id it is stored in; a Server created from it lives there. Empty means the source's Location (a bucket object needs one; a Snapshot cannot be saved to another Location: copy a Custom Operating System instead). Changing it replaces the resource.
+- `disk_backup` (Attributes) Source: an on-demand disk backup of a Server of your Organization. Exactly one of disk_backup, bucket_object and source_custom_operating_system_id is required. Changing it replaces the resource. (see [below for nested schema](#nestedatt--disk_backup))
+- `location` (String) The Location id it is stored in; a Server created from it lives there. Empty means the source's Location (a bucket object needs one; a disk backup cannot be saved to another Location: copy a Custom Operating System instead). Changing it replaces the resource.
 - `login_user` (String) The system's default user, required when cloud_init is true (at most 32 characters: lowercase letters, digits, hyphens and underscores). A copy of another Custom Operating System (source_custom_operating_system_id) inherits it from its source and ignores a value set here. Changed in place.
-- `snapshot` (Attributes) Source: a Snapshot of a Server of your Organization. Exactly one of snapshot, bucket_object and source_custom_operating_system_id is required. Changing it replaces the resource. (see [below for nested schema](#nestedatt--snapshot))
 - `source_custom_operating_system_id` (String) Source: a copy of this READY Custom Operating System, optionally in another `location`. Changing it replaces the resource.
 - `timeouts` (Attributes) How long to wait. (see [below for nested schema](#nestedatt--timeouts))
 - `workspace_id` (String) The Workspace it belongs to for good. Empty means the Organization's default Workspace. Changing it replaces the resource.
@@ -90,13 +90,13 @@ Required:
 - `object_key` (String) The object's key in that bucket.
 
 
-<a id="nestedatt--snapshot"></a>
-### Nested Schema for `snapshot`
+<a id="nestedatt--disk_backup"></a>
+### Nested Schema for `disk_backup`
 
 Required:
 
-- `server_id` (String) The Server the Snapshot was taken of (it may be deleted while its copies are still kept).
-- `snapshot_id` (String) The id of a READY Snapshot of that Server.
+- `disk_backup_id` (String) The id of a READY on-demand disk backup of that Server.
+- `server_id` (String) The Server the disk backup was taken of (it may be deleted while its disk backups are still kept).
 
 
 <a id="nestedatt--timeouts"></a>

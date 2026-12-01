@@ -176,22 +176,22 @@ func NewServerQuoteDataSource() datasource.DataSource { return &serverQuoteDataS
 type serverQuoteDataSource struct{ clients *Clients }
 
 type serverQuoteModel struct {
-	ID                types.String `tfsdk:"id"`
-	Tier              types.String `tfsdk:"tier"`
-	VCPUs             types.Int64  `tfsdk:"vcpus"`
-	MemoryGiB         types.Int64  `tfsdk:"memory_gib"`
-	DiskGiB           types.Int64  `tfsdk:"disk_gib"`
-	Location          types.String `tfsdk:"location"`
-	OperatingSystemID types.String `tfsdk:"operating_system_id"`
-	SeriesCode        types.String `tfsdk:"series_code"`
-	WorkspaceID       types.String `tfsdk:"workspace_id"`
-	Currency          types.String `tfsdk:"currency"`
-	HourlyUSD         types.String `tfsdk:"hourly_usd"`
-	BackupHourlyUSD   types.String `tfsdk:"backup_hourly_usd"`
-	OwnPrefix         types.Bool   `tfsdk:"own_prefix"`
-	Available         types.Bool   `tfsdk:"available"`
-	UnavailableReason types.String `tfsdk:"unavailable_reason"`
-	Problems          types.List   `tfsdk:"problems"`
+	ID                           types.String `tfsdk:"id"`
+	Tier                         types.String `tfsdk:"tier"`
+	VCPUs                        types.Int64  `tfsdk:"vcpus"`
+	MemoryGiB                    types.Int64  `tfsdk:"memory_gib"`
+	DiskGiB                      types.Int64  `tfsdk:"disk_gib"`
+	Location                     types.String `tfsdk:"location"`
+	OperatingSystemID            types.String `tfsdk:"operating_system_id"`
+	SeriesCode                   types.String `tfsdk:"series_code"`
+	WorkspaceID                  types.String `tfsdk:"workspace_id"`
+	Currency                     types.String `tfsdk:"currency"`
+	HourlyUSD                    types.String `tfsdk:"hourly_usd"`
+	ScheduledDiskBackupHourlyUSD types.String `tfsdk:"scheduled_disk_backup_hourly_usd"`
+	OwnPrefix                    types.Bool   `tfsdk:"own_prefix"`
+	Available                    types.Bool   `tfsdk:"available"`
+	UnavailableReason            types.String `tfsdk:"unavailable_reason"`
+	Problems                     types.List   `tfsdk:"problems"`
 }
 
 func (d *serverQuoteDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -202,22 +202,22 @@ func (d *serverQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 	resp.Schema = schema.Schema{
 		Description: "Checks a Server size against the size rules in effect and prices it. A size that breaks a rule is an answer (problems), not an error.",
 		Attributes: map[string]schema.Attribute{
-			"id":                  schema.StringAttribute{Computed: true, Description: "A description of the quoted size."},
-			"tier":                schema.StringAttribute{Optional: true, Description: "\"shared\" (default) or \"dedicated\"."},
-			"vcpus":               schema.Int64Attribute{Required: true, Description: "Number of vCPUs."},
-			"memory_gib":          schema.Int64Attribute{Required: true, Description: "Memory in GiB."},
-			"disk_gib":            schema.Int64Attribute{Required: true, Description: "Disk in GiB."},
-			"location":            schema.StringAttribute{Optional: true, Description: "The Location id; when empty, available is false."},
-			"operating_system_id": schema.StringAttribute{Optional: true, Description: "Also check the size against this Operating System's minimum disk."},
-			"series_code":         schema.StringAttribute{Optional: true, Description: "The Server series the price and availability are answered for (availability needs location); empty means the standard series, \"I-SPR\". An error for a code that is not a series in the Location or one that does not allow the tier."},
-			"workspace_id":        schema.StringAttribute{Optional: true, Description: "The Workspace the Server would belong to: prices are in the currency of the Wallet that pays for it. Empty means the Organization's default Workspace."},
-			"currency":            schema.StringAttribute{Computed: true, Description: "The ISO 4217 code the prices are in: the currency of the Wallet that pays for the Workspace."},
-			"hourly_usd":          schema.StringAttribute{Computed: true, Description: "The hourly price as a decimal string in the currency attribute (the _usd name is historical); empty when problems is not empty."},
-			"backup_hourly_usd":   schema.StringAttribute{Computed: true, Description: "The hourly price of daily backups in the currency attribute (the _usd name is historical)."},
-			"own_prefix":          schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size owns its own /64."},
-			"available":           schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size can be created now in the Location."},
-			"unavailable_reason":  schema.StringAttribute{Computed: true, Description: "Why not, when available is false."},
-			"problems":            schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "Size rules the size breaks, as \"field: reason\"."},
+			"id":                               schema.StringAttribute{Computed: true, Description: "A description of the quoted size."},
+			"tier":                             schema.StringAttribute{Optional: true, Description: "\"shared\" (default) or \"dedicated\"."},
+			"vcpus":                            schema.Int64Attribute{Required: true, Description: "Number of vCPUs."},
+			"memory_gib":                       schema.Int64Attribute{Required: true, Description: "Memory in GiB."},
+			"disk_gib":                         schema.Int64Attribute{Required: true, Description: "Disk in GiB."},
+			"location":                         schema.StringAttribute{Optional: true, Description: "The Location id; when empty, available is false."},
+			"operating_system_id":              schema.StringAttribute{Optional: true, Description: "Also check the size against this Operating System's minimum disk."},
+			"series_code":                      schema.StringAttribute{Optional: true, Description: "The Server series the price and availability are answered for (availability needs location); empty means the standard series, \"I-SPR\". An error for a code that is not a series in the Location or one that does not allow the tier."},
+			"workspace_id":                     schema.StringAttribute{Optional: true, Description: "The Workspace the Server would belong to: prices are in the currency of the Wallet that pays for it. Empty means the Organization's default Workspace."},
+			"currency":                         schema.StringAttribute{Computed: true, Description: "The ISO 4217 code the prices are in: the currency of the Wallet that pays for the Workspace."},
+			"hourly_usd":                       schema.StringAttribute{Computed: true, Description: "The hourly price as a decimal string in the currency attribute (the _usd name is historical); empty when problems is not empty."},
+			"scheduled_disk_backup_hourly_usd": schema.StringAttribute{Computed: true, Description: "The hourly price of scheduled disk backups in the currency attribute (the _usd name is historical)."},
+			"own_prefix":                       schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size owns its own /64."},
+			"available":                        schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size can be created now in the Location."},
+			"unavailable_reason":               schema.StringAttribute{Computed: true, Description: "Why not, when available is false."},
+			"problems":                         schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "Size rules the size breaks, as \"field: reason\"."},
 		},
 	}
 }
@@ -261,7 +261,7 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 	m.ID = types.StringValue(fmt.Sprintf("%s/%d/%d/%d/%s", tierFromProto(tier), q.Size.Vcpus, q.Size.MemoryGib, q.Size.DiskGib, q.Location))
 	m.Currency = types.StringValue(out.GetCurrency())
 	m.HourlyUSD = types.StringValue(out.GetPrice().GetHourlyUsd())
-	m.BackupHourlyUSD = types.StringValue(out.GetPrice().GetBackupHourlyUsd())
+	m.ScheduledDiskBackupHourlyUSD = types.StringValue(out.GetPrice().GetScheduledDiskBackupHourlyUsd())
 	m.OwnPrefix = types.BoolValue(out.GetOwnPrefix())
 	m.Available = types.BoolValue(out.GetAvailable())
 	m.UnavailableReason = types.StringValue(out.GetUnavailableReason())

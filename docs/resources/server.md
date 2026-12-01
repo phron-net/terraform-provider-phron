@@ -3,12 +3,12 @@
 page_title: "phron_server Resource - phron"
 subcategory: ""
 description: |-
-  A Phron Server: a virtual server with its own public IPv6 /64, billed hourly. Creating it waits until the Server is running; destroying it deletes the Server, its disk and its backups for good.
+  A Phron Server: a virtual server with its own public IPv6 /64, billed hourly. Creating it waits until the Server is running; destroying it deletes the Server, its disk and its disk backups for good.
 ---
 
 # phron_server (Resource)
 
-A Phron Server: a virtual server with its own public IPv6 /64, billed hourly. Creating it waits until the Server is running; destroying it deletes the Server, its disk and its backups for good.
+A Phron Server: a virtual server with its own public IPv6 /64, billed hourly. Creating it waits until the Server is running; destroying it deletes the Server, its disk and its disk backups for good.
 
 ## Example Usage
 
@@ -49,7 +49,7 @@ resource "phron_server" "web" {
 - `custom_operating_system_id` (String) Start the Server from a READY Custom Operating System (phron_custom_operating_system) of the Server's Workspace and Location instead of a platform Operating System; the size's disk must be at least its min_disk_gib. The Server's login user is the Custom Operating System's. Exactly one of operating_system_id and custom_operating_system_id is required, and it excludes restore_from_backup_id. Changing it replaces the Server (and importing a Server created from one leaves this unset, so the next plan replaces it).
 - `operating_system_id` (String) The Operating System id; see the phron_operating_systems data source. Exactly one of operating_system_id and custom_operating_system_id is required.
 - `private_network_ids` (Set of String) Ids of Private Networks (phron_private_network) to attach the Server to at creation, at most 4, each READY and in the Server's Workspace and Location. The Server gets a second network interface on each; the platform configures it at first boot. The API attaches and detaches only a stopped Server, which this provider does not do for you, so changing the set replaces the Server. Importing a Server leaves this unset, so the next plan replaces it if it is configured.
-- `restore_from_backup_id` (String) Start the Server from a Backup or Snapshot of a deleted Server of the same Organization. The Operating System of that Server is used and operating_system_id is ignored by the API.
+- `restore_from_disk_backup_id` (String) Start the Server from a disk backup of a deleted Server of the same Organization. The Operating System of that Server is used and operating_system_id is ignored by the API.
 - `series_code` (String) The Server series (its code, for example "I-SPR") the Server runs in. Empty at creation: the standard series, "I-SPR". Set at creation, the platform places the Server in that series only and never substitutes another; a series with no room for the size fails the create. vCPU prices differ between series, and a series other than the standard one may have limited availability. Changing it later moves the Server to a host of the other series in place, with a restart (the Server then sees the new series' processor); a series with no room fails the apply. A size change in the same apply is made in that restart. Left out of the configuration, it is only read back.
 - `tier` (String) "shared" (default) or "dedicated" vCPUs. A Server keeps its tier: changing it replaces the Server.
 - `user_data` (String, Sensitive) Cloud-init user data run once at first boot, after the platform's own part: plain text of at most 65536 bytes whose first line is `#cloud-config`, `#!`, `#cloud-boothook` or `#include`. Never returned by the API, so it is kept from your configuration. Not a place for secrets: anyone who can read the guest's disk can read it. Changing it replaces the Server (cloud-init runs once per instance); setting it on an imported Server does not.

@@ -33,25 +33,25 @@ type serverResource struct {
 }
 
 type serverModel struct {
-	ID                  types.String `tfsdk:"id"`
-	Name                types.String `tfsdk:"name"`
-	OperatingSystemID   types.String `tfsdk:"operating_system_id"`
-	CustomOSID          types.String `tfsdk:"custom_operating_system_id"`
-	SSHKeyIDs           types.Set    `tfsdk:"ssh_key_ids"`
-	PrivateNetworkIDs   types.Set    `tfsdk:"private_network_ids"`
-	Location            types.String `tfsdk:"location"`
-	WorkspaceID         types.String `tfsdk:"workspace_id"`
-	Tier                types.String `tfsdk:"tier"`
-	VCPUs               types.Int64  `tfsdk:"vcpus"`
-	MemoryGiB           types.Int64  `tfsdk:"memory_gib"`
-	DiskGiB             types.Int64  `tfsdk:"disk_gib"`
-	UserData            types.String `tfsdk:"user_data"`
-	RestoreFromBackupID types.String `tfsdk:"restore_from_backup_id"`
-	State               types.String `tfsdk:"state"`
-	Power               types.String `tfsdk:"power"`
-	IPv6Prefix          types.String `tfsdk:"ipv6_prefix"`
-	SSHAddress          types.String `tfsdk:"ssh_address"`
-	SeriesCode          types.String `tfsdk:"series_code"`
+	ID                      types.String `tfsdk:"id"`
+	Name                    types.String `tfsdk:"name"`
+	OperatingSystemID       types.String `tfsdk:"operating_system_id"`
+	CustomOSID              types.String `tfsdk:"custom_operating_system_id"`
+	SSHKeyIDs               types.Set    `tfsdk:"ssh_key_ids"`
+	PrivateNetworkIDs       types.Set    `tfsdk:"private_network_ids"`
+	Location                types.String `tfsdk:"location"`
+	WorkspaceID             types.String `tfsdk:"workspace_id"`
+	Tier                    types.String `tfsdk:"tier"`
+	VCPUs                   types.Int64  `tfsdk:"vcpus"`
+	MemoryGiB               types.Int64  `tfsdk:"memory_gib"`
+	DiskGiB                 types.Int64  `tfsdk:"disk_gib"`
+	UserData                types.String `tfsdk:"user_data"`
+	RestoreFromDiskBackupID types.String `tfsdk:"restore_from_disk_backup_id"`
+	State                   types.String `tfsdk:"state"`
+	Power                   types.String `tfsdk:"power"`
+	IPv6Prefix              types.String `tfsdk:"ipv6_prefix"`
+	SSHAddress              types.String `tfsdk:"ssh_address"`
+	SeriesCode              types.String `tfsdk:"series_code"`
 }
 
 func (r *serverResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -61,7 +61,7 @@ func (r *serverResource) Metadata(_ context.Context, req resource.MetadataReques
 func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "A Phron Server: a virtual server with its own public IPv6 /64, billed hourly. Creating it waits until the Server is running; destroying it deletes the Server, its disk and its backups for good.",
+		Description: "A Phron Server: a virtual server with its own public IPv6 /64, billed hourly. Creating it waits until the Server is running; destroying it deletes the Server, its disk and its disk backups for good.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -80,7 +80,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			},
 			"custom_operating_system_id": schema.StringAttribute{
 				Optional:      true,
-				Description:   "Start the Server from a READY Custom Operating System (phron_custom_operating_system) of the Server's Workspace and Location instead of a platform Operating System; the size's disk must be at least its min_disk_gib. The Server's login user is the Custom Operating System's. Exactly one of operating_system_id and custom_operating_system_id is required, and it excludes restore_from_backup_id. Changing it replaces the Server (and importing a Server created from one leaves this unset, so the next plan replaces it).",
+				Description:   "Start the Server from a READY Custom Operating System (phron_custom_operating_system) of the Server's Workspace and Location instead of a platform Operating System; the size's disk must be at least its min_disk_gib. The Server's login user is the Custom Operating System's. Exactly one of operating_system_id and custom_operating_system_id is required, and it excludes restore_from_disk_backup_id. Changing it replaces the Server (and importing a Server created from one leaves this unset, so the next plan replaces it).",
 				PlanModifiers: replace,
 			},
 			"ssh_key_ids": schema.SetAttribute{
@@ -142,9 +142,9 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					"Never returned by the API, so it is kept from your configuration. Not a place for secrets: anyone who can read the guest's disk can read it. Changing it replaces the Server (cloud-init runs once per instance); setting it on an imported Server does not.",
 				PlanModifiers: []planmodifier.String{replaceUnlessImported()},
 			},
-			"restore_from_backup_id": schema.StringAttribute{
+			"restore_from_disk_backup_id": schema.StringAttribute{
 				Optional:      true,
-				Description:   "Start the Server from a Backup or Snapshot of a deleted Server of the same Organization. The Operating System of that Server is used and operating_system_id is ignored by the API.",
+				Description:   "Start the Server from a disk backup of a deleted Server of the same Organization. The Operating System of that Server is used and operating_system_id is ignored by the API.",
 				PlanModifiers: []planmodifier.String{replaceUnlessImported()},
 			},
 			"state": schema.StringAttribute{
@@ -183,9 +183,9 @@ func (r *serverResource) ValidateConfig(ctx context.Context, req resource.Valida
 		resp.Diagnostics.AddError("Exactly one Operating System is required",
 			"Set exactly one of operating_system_id and custom_operating_system_id.")
 	}
-	if hasCustom && !m.RestoreFromBackupID.IsNull() && !m.RestoreFromBackupID.IsUnknown() {
+	if hasCustom && !m.RestoreFromDiskBackupID.IsNull() && !m.RestoreFromDiskBackupID.IsUnknown() {
 		resp.Diagnostics.AddAttributeError(path.Root("custom_operating_system_id"), "Conflicting arguments",
-			"custom_operating_system_id cannot be combined with restore_from_backup_id.")
+			"custom_operating_system_id cannot be combined with restore_from_disk_backup_id.")
 	}
 }
 
@@ -326,7 +326,7 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel) error {
 		SshKeyIds:               keys,
 		RequestId:               requestID,
 		Size:                    size,
-		RestoreFromBackupId:     m.RestoreFromBackupID.ValueString(),
+		RestoreFromDiskBackupId: m.RestoreFromDiskBackupID.ValueString(),
 		Location:                m.Location.ValueString(),
 		WorkspaceId:             m.WorkspaceID.ValueString(),
 		UserData:                m.UserData.ValueString(),

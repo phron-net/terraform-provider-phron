@@ -42,10 +42,10 @@ data "phron_server_quote" "web" {
 ### Read-Only
 
 - `available` (Boolean) Whether a Server of this size can be created now in the Location.
-- `backup_hourly_usd` (String) The hourly price of daily backups in the currency attribute (the _usd name is historical).
 - `currency` (String) The ISO 4217 code the prices are in: the currency of the Wallet that pays for the Workspace.
 - `hourly_usd` (String) The hourly price as a decimal string in the currency attribute (the _usd name is historical); empty when problems is not empty.
 - `id` (String) A description of the quoted size.
 - `own_prefix` (Boolean) Whether a Server of this size owns its own /64.
 - `problems` (List of String) Size rules the size breaks, as "field: reason".
+- `scheduled_disk_backup_hourly_usd` (String) The hourly price of scheduled disk backups in the currency attribute (the _usd name is historical).
 - `unavailable_reason` (String) Why not, when available is false.

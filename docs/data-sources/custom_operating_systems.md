@@ -37,6 +37,7 @@ Read-Only:
 - `cloud_init` (Boolean) Whether the system runs cloud-init.
 - `created_at` (String) When it was created (RFC 3339, UTC).
 - `description` (String) The description.
+- `disk_backup` (Attributes) The source, when it is an on-demand disk backup. (see [below for nested schema](#nestedatt--custom_operating_systems--disk_backup))
 - `failure_reason` (String) Why the import failed; empty unless the state is "failed".
 - `id` (String) The Custom Operating System id, as phron_server takes it in `custom_operating_system_id`.
 - `location` (String) The Location id it is stored in.
@@ -44,7 +45,6 @@ Read-Only:
 - `min_disk_gib` (Number) The smallest disk, in GiB, a Server created from it can have.
 - `name` (String) The name.
 - `size_bytes` (Number) The disk's size in bytes; zero until the import knows it.
-- `snapshot` (Attributes) The source, when it is a Snapshot. (see [below for nested schema](#nestedatt--custom_operating_systems--snapshot))
 - `source_custom_operating_system_id` (String) The source, when it is a copy of another Custom Operating System.
 - `state` (String) "importing", "ready" or "failed".
 - `workspace_id` (String) The Workspace it belongs to.
@@ -58,10 +58,10 @@ Read-Only:
 - `object_key` (String) The object's key.
 
 
-<a id="nestedatt--custom_operating_systems--snapshot"></a>
-### Nested Schema for `custom_operating_systems.snapshot`
+<a id="nestedatt--custom_operating_systems--disk_backup"></a>
+### Nested Schema for `custom_operating_systems.disk_backup`
 
 Read-Only:
 
-- `server_id` (String) The Server the Snapshot was taken of.
-- `snapshot_id` (String) The Snapshot id.
+- `disk_backup_id` (String) The disk backup id.
+- `server_id` (String) The Server the disk backup was taken of.

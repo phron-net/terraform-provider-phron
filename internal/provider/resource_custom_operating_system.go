@@ -43,7 +43,7 @@ type customOSModel struct {
 	Location         types.String `tfsdk:"location"`
 	CloudInit        types.Bool   `tfsdk:"cloud_init"`
 	LoginUser        types.String `tfsdk:"login_user"`
-	Snapshot         types.Object `tfsdk:"snapshot"`
+	DiskBackup       types.Object `tfsdk:"disk_backup"`
 	BucketObject     types.Object `tfsdk:"bucket_object"`
 	SourceCustomOSID types.String `tfsdk:"source_custom_operating_system_id"`
 	State            types.String `tfsdk:"state"`
@@ -54,9 +54,9 @@ type customOSModel struct {
 	Timeouts         types.Object `tfsdk:"timeouts"`
 }
 
-type cosSnapshotModel struct {
-	ServerID   types.String `tfsdk:"server_id"`
-	SnapshotID types.String `tfsdk:"snapshot_id"`
+type cosDiskBackupModel struct {
+	ServerID     types.String `tfsdk:"server_id"`
+	DiskBackupID types.String `tfsdk:"disk_backup_id"`
 }
 
 type cosBucketModel struct {
@@ -65,9 +65,9 @@ type cosBucketModel struct {
 }
 
 var (
-	cosSnapshotAttrTypes = map[string]attr.Type{"server_id": types.StringType, "snapshot_id": types.StringType}
-	cosBucketAttrTypes   = map[string]attr.Type{"bucket": types.StringType, "object_key": types.StringType}
-	timeoutsAttrTypes    = map[string]attr.Type{"create": types.StringType}
+	cosDiskBackupAttrTypes = map[string]attr.Type{"server_id": types.StringType, "disk_backup_id": types.StringType}
+	cosBucketAttrTypes     = map[string]attr.Type{"bucket": types.StringType, "object_key": types.StringType}
+	timeoutsAttrTypes      = map[string]attr.Type{"create": types.StringType}
 )
 
 // customOSCreateTimeout is how long a create waits for the import to finish.
@@ -80,7 +80,7 @@ func (r *customOSResource) Metadata(_ context.Context, req resource.MetadataRequ
 func (r *customOSResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "A Custom Operating System: a bootable disk saved from a Snapshot, an object in one of your own Object Storage buckets, or another Custom Operating System, that Servers of its Workspace can be created from (`custom_operating_system_id` of phron_server). " +
+		Description: "A Custom Operating System: a bootable disk saved from an on-demand disk backup, an object in one of your own Object Storage buckets, or another Custom Operating System, that Servers of its Workspace can be created from (`custom_operating_system_id` of phron_server). " +
 			"It is billed by its stored GiB for as long as it exists, from the moment the import is accepted. Creating it waits until it is ready; deleting it deletes the disk for good (Servers already created from it keep their own disks).",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -110,7 +110,7 @@ func (r *customOSResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"location": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
-				Description: "The Location id it is stored in; a Server created from it lives there. Empty means the source's Location (a bucket object needs one; a Snapshot cannot be saved to another Location: copy a Custom Operating System instead). Changing it replaces the resource.",
+				Description: "The Location id it is stored in; a Server created from it lives there. Empty means the source's Location (a bucket object needs one; a disk backup cannot be saved to another Location: copy a Custom Operating System instead). Changing it replaces the resource.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
 					stringplanmodifier.RequiresReplace(),
@@ -128,12 +128,12 @@ func (r *customOSResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 				Description:   "The system's default user, required when cloud_init is true (at most 32 characters: lowercase letters, digits, hyphens and underscores). A copy of another Custom Operating System (source_custom_operating_system_id) inherits it from its source and ignores a value set here. Changed in place.",
 			},
-			"snapshot": schema.SingleNestedAttribute{
+			"disk_backup": schema.SingleNestedAttribute{
 				Optional:    true,
-				Description: "Source: a Snapshot of a Server of your Organization. Exactly one of snapshot, bucket_object and source_custom_operating_system_id is required. Changing it replaces the resource.",
+				Description: "Source: an on-demand disk backup of a Server of your Organization. Exactly one of disk_backup, bucket_object and source_custom_operating_system_id is required. Changing it replaces the resource.",
 				Attributes: map[string]schema.Attribute{
-					"server_id":   schema.StringAttribute{Required: true, Description: "The Server the Snapshot was taken of (it may be deleted while its copies are still kept)."},
-					"snapshot_id": schema.StringAttribute{Required: true, Description: "The id of a READY Snapshot of that Server."},
+					"server_id":      schema.StringAttribute{Required: true, Description: "The Server the disk backup was taken of (it may be deleted while its disk backups are still kept)."},
+					"disk_backup_id": schema.StringAttribute{Required: true, Description: "The id of a READY on-demand disk backup of that Server."},
 				},
 				PlanModifiers: []planmodifier.Object{objectplanmodifier.RequiresReplace()},
 			},
@@ -192,18 +192,18 @@ func (r *customOSResource) ValidateConfig(ctx context.Context, req resource.Vali
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if m.Snapshot.IsUnknown() || m.BucketObject.IsUnknown() || m.SourceCustomOSID.IsUnknown() {
+	if m.DiskBackup.IsUnknown() || m.BucketObject.IsUnknown() || m.SourceCustomOSID.IsUnknown() {
 		return
 	}
 	n := 0
-	for _, set := range []bool{!m.Snapshot.IsNull(), !m.BucketObject.IsNull(), !m.SourceCustomOSID.IsNull()} {
+	for _, set := range []bool{!m.DiskBackup.IsNull(), !m.BucketObject.IsNull(), !m.SourceCustomOSID.IsNull()} {
 		if set {
 			n++
 		}
 	}
 	if n != 1 {
 		resp.Diagnostics.AddError("Exactly one source is required",
-			"Set exactly one of snapshot, bucket_object and source_custom_operating_system_id.")
+			"Set exactly one of disk_backup, bucket_object and source_custom_operating_system_id.")
 	}
 	if m.SourceCustomOSID.IsNull() && !m.CloudInit.IsUnknown() && m.CloudInit.ValueBool() && !m.LoginUser.IsUnknown() && m.LoginUser.ValueString() == "" {
 		resp.Diagnostics.AddAttributeError(path.Root("login_user"), "login_user is required", "login_user is required when cloud_init is true.")
@@ -267,14 +267,14 @@ func applyCustomOS(m *customOSModel, c *phronv1.CustomOperatingSystem, full bool
 	m.Description = types.StringValue(c.GetDescription())
 	m.CloudInit = types.BoolValue(c.GetCloudInit())
 	m.LoginUser = types.StringValue(c.GetLoginUser())
-	m.Snapshot = types.ObjectNull(cosSnapshotAttrTypes)
+	m.DiskBackup = types.ObjectNull(cosDiskBackupAttrTypes)
 	m.BucketObject = types.ObjectNull(cosBucketAttrTypes)
 	m.SourceCustomOSID = types.StringNull()
 	switch src := c.GetSource().(type) {
-	case *phronv1.CustomOperatingSystem_Snapshot:
-		m.Snapshot = types.ObjectValueMust(cosSnapshotAttrTypes, map[string]attr.Value{
-			"server_id":   types.StringValue(src.Snapshot.GetServerId()),
-			"snapshot_id": types.StringValue(src.Snapshot.GetSnapshotId()),
+	case *phronv1.CustomOperatingSystem_DiskBackup:
+		m.DiskBackup = types.ObjectValueMust(cosDiskBackupAttrTypes, map[string]attr.Value{
+			"server_id":      types.StringValue(src.DiskBackup.GetServerId()),
+			"disk_backup_id": types.StringValue(src.DiskBackup.GetDiskBackupId()),
 		})
 	case *phronv1.CustomOperatingSystem_BucketObject:
 		m.BucketObject = types.ObjectValueMust(cosBucketAttrTypes, map[string]attr.Value{
@@ -297,13 +297,13 @@ func (m *customOSModel) createRequest(ctx context.Context, requestID string) (*p
 		LoginUser:   m.LoginUser.ValueString(),
 	}
 	switch {
-	case !m.Snapshot.IsNull() && !m.Snapshot.IsUnknown():
-		var s cosSnapshotModel
-		if d := m.Snapshot.As(ctx, &s, basetypes.ObjectAsOptions{}); d.HasError() {
-			return nil, fmt.Errorf("reading snapshot: %s", d.Errors()[0].Detail())
+	case !m.DiskBackup.IsNull() && !m.DiskBackup.IsUnknown():
+		var s cosDiskBackupModel
+		if d := m.DiskBackup.As(ctx, &s, basetypes.ObjectAsOptions{}); d.HasError() {
+			return nil, fmt.Errorf("reading disk_backup: %s", d.Errors()[0].Detail())
 		}
-		req.Source = &phronv1.CreateCustomOperatingSystemRequest_Snapshot{Snapshot: &phronv1.CustomOperatingSystemSnapshotSource{
-			ServerId: s.ServerID.ValueString(), SnapshotId: s.SnapshotID.ValueString(),
+		req.Source = &phronv1.CreateCustomOperatingSystemRequest_DiskBackup{DiskBackup: &phronv1.CustomOperatingSystemDiskBackupSource{
+			ServerId: s.ServerID.ValueString(), DiskBackupId: s.DiskBackupID.ValueString(),
 		}}
 	case !m.BucketObject.IsNull() && !m.BucketObject.IsUnknown():
 		var b cosBucketModel

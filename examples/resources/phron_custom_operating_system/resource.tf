@@ -19,9 +19,9 @@ resource "phron_custom_operating_system" "golden" {
 
 # Other sources, exactly one per resource:
 #
-#   snapshot = {
-#     server_id   = phron_server.web.id
-#     snapshot_id = "..." # a READY Snapshot of that Server
+#   disk_backup = {
+#     server_id      = phron_server.web.id
+#     disk_backup_id = "..." # a READY on-demand disk backup of that Server
 #   }
 #
 #   source_custom_operating_system_id = phron_custom_operating_system.golden.id # a copy, optionally in another location

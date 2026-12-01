@@ -23,7 +23,7 @@ type customOSItem struct {
 	Location         types.String `tfsdk:"location"`
 	CloudInit        types.Bool   `tfsdk:"cloud_init"`
 	LoginUser        types.String `tfsdk:"login_user"`
-	Snapshot         types.Object `tfsdk:"snapshot"`
+	DiskBackup       types.Object `tfsdk:"disk_backup"`
 	BucketObject     types.Object `tfsdk:"bucket_object"`
 	SourceCustomOSID types.String `tfsdk:"source_custom_operating_system_id"`
 	State            types.String `tfsdk:"state"`
@@ -39,7 +39,7 @@ func customOSItemFrom(c *phronv1.CustomOperatingSystem) customOSItem {
 	applyCustomOS(&m, c, true)
 	return customOSItem{
 		ID: m.ID, Name: m.Name, Description: m.Description, WorkspaceID: m.WorkspaceID, Location: m.Location,
-		CloudInit: m.CloudInit, LoginUser: m.LoginUser, Snapshot: m.Snapshot, BucketObject: m.BucketObject,
+		CloudInit: m.CloudInit, LoginUser: m.LoginUser, DiskBackup: m.DiskBackup, BucketObject: m.BucketObject,
 		SourceCustomOSID: m.SourceCustomOSID, State: m.State, FailureReason: m.FailureReason,
 		SizeBytes: m.SizeBytes, MinDiskGiB: m.MinDiskGiB, CreatedAt: types.StringValue(createdAtWord(c)),
 	}
@@ -64,12 +64,12 @@ func customOSComputedAttrs() map[string]schema.Attribute {
 		"size_bytes":     schema.Int64Attribute{Computed: true, Description: "The disk's size in bytes; zero until the import knows it."},
 		"min_disk_gib":   schema.Int64Attribute{Computed: true, Description: "The smallest disk, in GiB, a Server created from it can have."},
 		"created_at":     schema.StringAttribute{Computed: true, Description: "When it was created (RFC 3339, UTC)."},
-		"snapshot": schema.SingleNestedAttribute{
+		"disk_backup": schema.SingleNestedAttribute{
 			Computed:    true,
-			Description: "The source, when it is a Snapshot.",
+			Description: "The source, when it is an on-demand disk backup.",
 			Attributes: map[string]schema.Attribute{
-				"server_id":   schema.StringAttribute{Computed: true, Description: "The Server the Snapshot was taken of."},
-				"snapshot_id": schema.StringAttribute{Computed: true, Description: "The Snapshot id."},
+				"server_id":      schema.StringAttribute{Computed: true, Description: "The Server the disk backup was taken of."},
+				"disk_backup_id": schema.StringAttribute{Computed: true, Description: "The disk backup id."},
 			},
 		},
 		"bucket_object": schema.SingleNestedAttribute{
