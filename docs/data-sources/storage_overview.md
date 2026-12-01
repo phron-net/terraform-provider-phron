@@ -36,7 +36,6 @@ data "phron_storage_overview" "this" {
 - `key_count` (Number) Number of Storage Access Keys.
 - `locations` (Attributes List) Every Location, with whether new storage can be created there now. (see [below for nested schema](#nestedatt--locations))
 - `month_to_date_cost` (String) Storage charges so far this calendar month, in the currency below.
-- `monthly_minimum` (String) The monthly minimum charge in the pricing_currency; empty while the Prices in that currency are not available.
 - `object_count` (Number) Number of objects.
 - `price_per_gb_hour` (String) The price per GB (1,000,000,000 bytes) per hour in the pricing_currency, to two significant figures; empty while the Prices in that currency are not available.
 - `price_per_gb_month_usd` (String) The price per GB-month in the pricing_currency (the _usd name is historical); empty while the Prices in that currency are not available. Kept for existing configurations; use price_per_gb_hour.
