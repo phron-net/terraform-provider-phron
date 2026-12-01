@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - Breaking: `phron_storage_overview` no longer has `monthly_minimum`. Object Storage has no monthly minimum charge, so the attribute was always empty. Remove any reference to it.
 - Requires `github.com/phron-net/api` v0.14.0.
