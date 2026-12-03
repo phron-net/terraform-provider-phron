@@ -9,6 +9,9 @@ resource "phron_server" "web" {
   memory_gib = 4
   disk_gib   = 40
 
+  # own_prefix = true # buy an own IPv6 /64 (billed hourly) instead of the free /120 block;
+  #                   # changing it later changes the Server's address and restarts it
+
   user_data = <<-EOT
     #cloud-config
     packages:

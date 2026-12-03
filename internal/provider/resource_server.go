@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
@@ -23,6 +24,7 @@ var (
 	_ resource.ResourceWithConfigure      = (*serverResource)(nil)
 	_ resource.ResourceWithImportState    = (*serverResource)(nil)
 	_ resource.ResourceWithValidateConfig = (*serverResource)(nil)
+	_ resource.ResourceWithModifyPlan     = (*serverResource)(nil)
 )
 
 // NewServerResource returns the phron_server resource.
@@ -52,6 +54,7 @@ type serverModel struct {
 	IPv6Prefix              types.String `tfsdk:"ipv6_prefix"`
 	SSHAddress              types.String `tfsdk:"ssh_address"`
 	SeriesCode              types.String `tfsdk:"series_code"`
+	OwnPrefix               types.Bool   `tfsdk:"own_prefix"`
 }
 
 func (r *serverResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -61,7 +64,7 @@ func (r *serverResource) Metadata(_ context.Context, req resource.MetadataReques
 func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "A Phron Server: a virtual server with its own public IPv6 /64, billed hourly. Creating it waits until the Server is running; destroying it deletes the Server, its disk and its disk backups for good.",
+		Description: "A Phron Server: a virtual server with a public IPv6 address block of its own (a /120 block, free, or an own /64 that is bought with own_prefix), billed hourly. Creating it waits until the Server is running; destroying it deletes the Server, its disk and its disk backups for good.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -115,6 +118,14 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Computed:      true,
 				Description:   "The Server series (its code, for example \"I-SPR\") the Server runs in. Empty at creation: the standard series, \"I-SPR\". Set at creation, the platform places the Server in that series only and never substitutes another; a series with no room for the size fails the create. vCPU prices differ between series, and a series other than the standard one may have limited availability. Changing it later moves the Server to a host of the other series in place, with a restart (the Server then sees the new series' processor); a series with no room fails the apply. A size change in the same apply is made in that restart. Left out of the configuration, it is only read back.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"own_prefix": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
+				Description: "Buy the Server its own IPv6 /64, billed hourly on top of the Server's size (see own_prefix_hourly_usd of the phron_server_quote data source), instead of the free /120 block of addresses every Server has otherwise. Only sizes from the Server series' threshold on may buy one (phron_server_quote answers own_prefix_eligible); the API refuses the create or resize otherwise. " +
+					"Changing it later is an in-place update through ResizeServer, and it changes the Server's IPv6 address (ipv6_prefix and ssh_address) and restarts a running Server: the address you had stops working, so update DNS records and firewall rules that name it. " +
+					"A Server that bought a /64 keeps it when a later resize takes it below the threshold; set this to false to give it up (the Server then gets a /120 block, again with a new address).",
 			},
 			"tier": schema.StringAttribute{
 				Optional:      true,
@@ -189,6 +200,23 @@ func (r *serverResource) ValidateConfig(ctx context.Context, req resource.Valida
 	}
 }
 
+// ModifyPlan marks the address attributes unknown when own_prefix changes: the
+// resize that buys or gives up the /64 gives the Server a new address, so the
+// state's values must not be carried over by UseStateForUnknown.
+func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	var plan, prior serverModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
+	if resp.Diagnostics.HasError() || plan.OwnPrefix.IsUnknown() || plan.OwnPrefix.Equal(prior.OwnPrefix) {
+		return
+	}
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("ipv6_prefix"), types.StringUnknown())...)
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("ssh_address"), types.StringUnknown())...)
+}
+
 func (r *serverResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
 	c, err := clientsFrom(req.ProviderData)
 	if err != nil {
@@ -245,6 +273,7 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	m.IPv6Prefix = types.StringValue(s.GetIpv6Prefix())
 	m.SSHAddress = types.StringValue(s.GetSshAddress())
 	m.WorkspaceID = types.StringValue(s.GetWorkspaceId())
+	m.OwnPrefix = types.BoolValue(s.GetOwnPrefix())
 	// The series is empty exactly when the processor is not known yet; then
 	// the configured or previous value stays.
 	if sc := s.GetSeriesCode(); sc != "" {
@@ -332,6 +361,7 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel) error {
 		UserData:                m.UserData.ValueString(),
 		PrivateNetworkIds:       networks,
 		SeriesCode:              m.SeriesCode.ValueString(),
+		OwnPrefix:               m.OwnPrefix.ValueBool(),
 	}
 	var created *phronv1.Server
 	err = retryUnavailable(ctx, func() error {
@@ -407,16 +437,21 @@ func (r *serverResource) Read(ctx context.Context, req resource.ReadRequest, res
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
-// doUpdate resizes the Server or moves it to another series. Everything else
-// forces a replacement, so the size and the series are the only things that
-// can differ between state and plan. A series change carries a changed size in
-// the same restart.
+// doUpdate resizes the Server, moves it to another series, or buys or gives up
+// its own /64. Everything else forces a replacement, so the size, the series
+// and own_prefix are the only things that can differ between state and plan. A
+// series change carries a changed size in the same restart; a changed
+// own_prefix is made by a ResizeServer after it, because ChangeServerSeries
+// does not take it.
 func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior *serverModel) error {
 	size, err := plan.size()
 	if err != nil {
 		return err
 	}
 	id := prior.ID.ValueString()
+	// Taken before applyServer overwrites the plan's own_prefix with what the API reports.
+	wantPrefix := plan.OwnPrefix.ValueBool()
+	prefixChanged := !plan.OwnPrefix.IsUnknown() && !plan.OwnPrefix.IsNull() && wantPrefix != prior.OwnPrefix.ValueBool()
 	if target := plan.SeriesCode.ValueString(); target != "" && target != prior.SeriesCode.ValueString() {
 		requestID, err := newRequestID()
 		if err != nil {
@@ -437,14 +472,23 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 		if final != nil {
 			applyServer(ctx, plan, final, false)
 		}
-		return err
+		if err != nil || !prefixChanged {
+			return err
+		}
 	}
-	res, err := r.clients.Server.ResizeServer(ctx, connect.NewRequest(&phronv1.ResizeServerRequest{ServerId: id, Size: size}))
+	resize := &phronv1.ResizeServerRequest{ServerId: id, Size: size}
+	if prefixChanged {
+		resize.OwnPrefix = &wantPrefix
+	}
+	res, err := r.clients.Server.ResizeServer(ctx, connect.NewRequest(resize))
 	if err != nil {
 		return err
 	}
 	applyServer(ctx, plan, res.Msg.GetServer(), false)
 	final, err := r.waitServer(ctx, id, "the resize to finish", func(s *phronv1.Server) bool {
+		if prefixChanged && (s.GetOwnPrefix() != wantPrefix || s.GetIpv6Prefix() == "") {
+			return false
+		}
 		return !s.GetResizing() && (s.GetState() == phronv1.ServerState_SERVER_STATE_RUNNING || s.GetState() == phronv1.ServerState_SERVER_STATE_STOPPED)
 	})
 	if final != nil {

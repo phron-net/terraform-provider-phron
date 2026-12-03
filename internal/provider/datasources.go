@@ -189,6 +189,8 @@ type serverQuoteModel struct {
 	HourlyUSD                    types.String `tfsdk:"hourly_usd"`
 	ScheduledDiskBackupHourlyUSD types.String `tfsdk:"scheduled_disk_backup_hourly_usd"`
 	OwnPrefix                    types.Bool   `tfsdk:"own_prefix"`
+	OwnPrefixEligible            types.Bool   `tfsdk:"own_prefix_eligible"`
+	OwnPrefixHourlyUSD           types.String `tfsdk:"own_prefix_hourly_usd"`
 	Available                    types.Bool   `tfsdk:"available"`
 	UnavailableReason            types.String `tfsdk:"unavailable_reason"`
 	Problems                     types.List   `tfsdk:"problems"`
@@ -214,7 +216,9 @@ func (d *serverQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 			"currency":                         schema.StringAttribute{Computed: true, Description: "The ISO 4217 code the prices are in: the currency of the Wallet that pays for the Workspace."},
 			"hourly_usd":                       schema.StringAttribute{Computed: true, Description: "The hourly price as a decimal string in the currency attribute (the _usd name is historical); empty when problems is not empty."},
 			"scheduled_disk_backup_hourly_usd": schema.StringAttribute{Computed: true, Description: "The hourly price of scheduled disk backups in the currency attribute (the _usd name is historical)."},
-			"own_prefix":                       schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size owns its own /64."},
+			"own_prefix":                       schema.BoolAttribute{Optional: true, Description: "Quote the Server with its own IPv6 /64 bought (the own_prefix argument of phron_server): hourly_usd then includes own_prefix_hourly_usd. A size or series that does not offer one is answered in problems."},
+			"own_prefix_eligible":              schema.BoolAttribute{Computed: true, Description: "Whether this size may buy its own /64 in the series asked for, whatever own_prefix says."},
+			"own_prefix_hourly_usd":            schema.StringAttribute{Computed: true, Description: "The own /64's part of hourly_usd in the currency attribute (the _usd name is historical); \"0\" for a quote without one."},
 			"available":                        schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size can be created now in the Location."},
 			"unavailable_reason":               schema.StringAttribute{Computed: true, Description: "Why not, when available is false."},
 			"problems":                         schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "Size rules the size breaks, as \"field: reason\"."},
@@ -247,6 +251,7 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 		Location:    m.Location.ValueString(),
 		SeriesCode:  m.SeriesCode.ValueString(),
 		WorkspaceId: m.WorkspaceID.ValueString(),
+		OwnPrefix:   m.OwnPrefix.ValueBool(),
 	}
 	if !m.OperatingSystemID.IsNull() {
 		os := m.OperatingSystemID.ValueString()
@@ -262,7 +267,8 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 	m.Currency = types.StringValue(out.GetCurrency())
 	m.HourlyUSD = types.StringValue(out.GetPrice().GetHourlyUsd())
 	m.ScheduledDiskBackupHourlyUSD = types.StringValue(out.GetPrice().GetScheduledDiskBackupHourlyUsd())
-	m.OwnPrefix = types.BoolValue(out.GetOwnPrefix())
+	m.OwnPrefixEligible = types.BoolValue(out.GetOwnPrefixEligible())
+	m.OwnPrefixHourlyUSD = types.StringValue(out.GetPrice().GetOwnPrefixHourlyUsd())
 	m.Available = types.BoolValue(out.GetAvailable())
 	m.UnavailableReason = types.StringValue(out.GetUnavailableReason())
 	problems := make([]attr.Value, 0, len(out.GetProblems()))

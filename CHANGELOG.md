@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0
+
+- `phron_server` takes `own_prefix` (bool, default `false`): buy the Server its own IPv6 /64, billed hourly, instead of the free /120 block of addresses every Server has otherwise. Only sizes from the Server series' threshold on may buy one. Changing it on an existing Server is an in-place update (a resize) that **changes the Server's IPv6 address (`ipv6_prefix`, `ssh_address`) and restarts a running Server**; a Server that bought a /64 keeps it when a later resize takes it below the threshold. The provider reports `ipv6_prefix` and `ssh_address` as changing in the plan.
+- `phron_server_quote`: `own_prefix` is now an argument (quote the Server with its own /64 bought) instead of a read-only answer, and there are two new answers, `own_prefix_eligible` and `own_prefix_hourly_usd` (the /64's part of `hourly_usd`). Remove any read of the old `own_prefix` answer.
+- Requires `github.com/phron-net/api` v0.18.0.
+
 ## 0.10.0
 
 **Upgrade the provider and rename the settings below before your next `terraform apply`.** An earlier release does not understand the API's new field names: it reads a Custom Operating System made with the `snapshot` source as having none and plans to replace it, which deletes the Custom Operating System and then fails to create it again (the deletion cannot be undone), and the API refuses its `restore_from_backup_id`. Do not apply with `-auto-approve` until you have upgraded.

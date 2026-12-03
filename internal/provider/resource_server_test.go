@@ -93,6 +93,14 @@ func (f *fakeServerService) ResizeServer(_ context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeNotFound, errFake)
 	}
 	s.Size = req.Msg.GetSize()
+	if req.Msg.OwnPrefix != nil {
+		s.OwnPrefix = req.Msg.GetOwnPrefix()
+		if s.OwnPrefix {
+			s.Ipv6Prefix, s.SshAddress = "2001:db8:2::/64", "2001:db8:2::10"
+		} else {
+			s.Ipv6Prefix, s.SshAddress = "2001:db8:3::100/120", "2001:db8:3::102"
+		}
+	}
 	return connect.NewResponse(&phronv1.ResizeServerResponse{Server: s}), nil
 }
 
@@ -126,6 +134,7 @@ func testServerModel() *serverModel {
 		Power:                   types.StringUnknown(),
 		IPv6Prefix:              types.StringUnknown(),
 		SSHAddress:              types.StringUnknown(),
+		OwnPrefix:               types.BoolValue(false),
 	}
 }
 
@@ -169,6 +178,20 @@ func TestServerLifecycle(t *testing.T) {
 	}
 	if got := fake.servers["srv-1"].GetSize(); got.GetVcpus() != 4 || got.GetDiskGib() != 80 {
 		t.Fatalf("resize not sent: %+v", got)
+	}
+
+	// Buying the own /64 is a ResizeServer with own_prefix set; the new address
+	// comes back from the API.
+	buy := plan
+	buy.OwnPrefix = types.BoolValue(true)
+	if err := r.doUpdate(ctx, &buy, &plan); err != nil {
+		t.Fatalf("buy own /64: %v", err)
+	}
+	if !buy.OwnPrefix.ValueBool() || buy.IPv6Prefix.ValueString() != "2001:db8:2::/64" || buy.SSHAddress.ValueString() != "2001:db8:2::10" {
+		t.Fatalf("own /64 not bought or address not read back: %+v", buy)
+	}
+	if !fake.servers["srv-1"].GetOwnPrefix() {
+		t.Fatal("server has no own /64 after the update")
 	}
 
 	// Delete waits until the Server is gone; a second delete is not an error,
