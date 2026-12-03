@@ -17,6 +17,6 @@ resource "phron_server" "db" {
   private_network_ids = [phron_private_network.backend.id]
 
   vcpus      = 2
-  memory_gib = 4
+  memory_gib = 2
   disk_gib   = 40
 }

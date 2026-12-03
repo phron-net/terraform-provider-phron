@@ -25,7 +25,7 @@ resource "phron_server" "web" {
 
   tier       = "shared"
   vcpus      = 2
-  memory_gib = 4
+  memory_gib = 2
   disk_gib   = 40
 
   user_data = <<-EOT

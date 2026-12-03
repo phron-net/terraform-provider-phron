@@ -21,7 +21,7 @@ resource "phron_server" "web" {
 
   tier       = "shared"
   vcpus      = 2
-  memory_gib = 4
+  memory_gib = 2
   disk_gib   = 40
 
   # own_prefix = true # buy an own IPv6 /64 (billed hourly) instead of the free /120 block;
@@ -42,7 +42,7 @@ resource "phron_server" "web" {
 
 - `disk_gib` (Number) Disk in GiB.
 - `location` (String) The Location id the Server lives in for good; see the phron_locations data source.
-- `memory_gib` (Number) Memory in GiB.
+- `memory_gib` (Number) Memory in GiB. It must be one of the figures the series sells for the vCPUs (the console's create page and the pricing listing show them).
 - `name` (String) The Server's name, 1 to 63 characters. Changing it replaces the Server (the API has no rename).
 - `ssh_key_ids` (Set of String) Ids of saved SSH keys (phron_ssh_key), installed at first boot. At least one is required.
 - `vcpus` (Number) Number of vCPUs. Changing the size resizes the Server in place (the disk can grow, never shrink).

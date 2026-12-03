@@ -207,7 +207,7 @@ func (d *serverQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 			"id":                               schema.StringAttribute{Computed: true, Description: "A description of the quoted size."},
 			"tier":                             schema.StringAttribute{Optional: true, Description: "\"shared\" (default) or \"dedicated\"."},
 			"vcpus":                            schema.Int64Attribute{Required: true, Description: "Number of vCPUs."},
-			"memory_gib":                       schema.Int64Attribute{Required: true, Description: "Memory in GiB."},
+			"memory_gib":                       schema.Int64Attribute{Required: true, Description: "Memory in GiB. It must be one of the figures the series sells for the vCPUs (the console's create page and the pricing listing show them)."},
 			"disk_gib":                         schema.Int64Attribute{Required: true, Description: "Disk in GiB."},
 			"location":                         schema.StringAttribute{Optional: true, Description: "The Location id; when empty, available is false."},
 			"operating_system_id":              schema.StringAttribute{Optional: true, Description: "Also check the size against this Operating System's minimum disk."},

@@ -6,7 +6,7 @@ resource "phron_server" "web" {
 
   tier       = "shared"
   vcpus      = 2
-  memory_gib = 4
+  memory_gib = 2
   disk_gib   = 40
 
   # own_prefix = true # buy an own IPv6 /64 (billed hourly) instead of the free /120 block;

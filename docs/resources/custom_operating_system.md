@@ -48,7 +48,7 @@ resource "phron_server" "from_golden" {
   ssh_key_ids                = [phron_ssh_key.admin.id]
 
   vcpus      = 2
-  memory_gib = 4
+  memory_gib = 2
   disk_gib   = max(40, phron_custom_operating_system.golden.min_disk_gib)
 }
 ```

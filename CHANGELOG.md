@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+
+- A Server's memory is no longer free: each series sells one memory figure per tier and vCPU count. `memory_gib` of `phron_server` and `phron_server_quote` must be one of those figures (the console's create page and the pricing listing show them); the smallest Shared Server, 2 vCPUs, has 2 GiB on every series, so `vcpus = 2, memory_gib = 4` is now refused. The examples use 2 GiB.
+- Requires `github.com/phron-net/api` v0.19.0.
+
 ## 0.11.0
 
 - `phron_server` takes `own_prefix` (bool, default `false`): buy the Server its own IPv6 /64, billed hourly, instead of the free /120 block of addresses every Server has otherwise. Only sizes from the Server series' threshold on may buy one. Changing it on an existing Server is an in-place update (a resize) that **changes the Server's IPv6 address (`ipv6_prefix`, `ssh_address`) and restarts a running Server**; a Server that bought a /64 keeps it when a later resize takes it below the threshold. The provider reports `ipv6_prefix` and `ssh_address` as changing in the plan.

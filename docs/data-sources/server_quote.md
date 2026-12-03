@@ -15,7 +15,7 @@ Checks a Server size against the size rules in effect and prices it. A size that
 ```terraform
 data "phron_server_quote" "web" {
   vcpus      = 2
-  memory_gib = 4
+  memory_gib = 2
   disk_gib   = 40
   tier       = "shared"
   location   = "fsn1"
@@ -28,7 +28,7 @@ data "phron_server_quote" "web" {
 ### Required
 
 - `disk_gib` (Number) Disk in GiB.
-- `memory_gib` (Number) Memory in GiB.
+- `memory_gib` (Number) Memory in GiB. It must be one of the figures the series sells for the vCPUs (the console's create page and the pricing listing show them).
 - `vcpus` (Number) Number of vCPUs.
 
 ### Optional
