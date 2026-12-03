@@ -125,7 +125,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Default:  booldefault.StaticBool(false),
 				Description: "Buy the Server its own IPv6 /64, billed hourly on top of the Server's size (see own_prefix_hourly_usd of the phron_server_quote data source), instead of the free /120 block of addresses every Server has otherwise. Only sizes from the Server series' threshold on may buy one (phron_server_quote answers own_prefix_eligible); the API refuses the create or resize otherwise. " +
 					"Changing it later is an in-place update through ResizeServer, and it changes the Server's IPv6 address (ipv6_prefix and ssh_address) and restarts a running Server: the address you had stops working, so update DNS records and firewall rules that name it. " +
-					"A Server that bought a /64 keeps it when a later resize takes it below the threshold; set this to false to give it up (the Server then gets a /120 block, again with a new address).",
+					"A size below the series' threshold has no own /64: with own_prefix false or left out, a resize or series change to such a size removes a bought /64 (the Server then gets a /120 block, again with a new address). With own_prefix = true such a size is refused: the apply fails with the API's INVALID_ARGUMENT problem \"own_prefix\" before anything changes, and the Server keeps its /64 and its size. Set this to false to give the /64 up deliberately.",
 			},
 			"tier": schema.StringAttribute{
 				Optional:      true,
@@ -461,6 +461,15 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 		if plan.sizeChangedFrom(prior) {
 			change.Size = size
 		}
+		if wantPrefix {
+			// ChangeServerSeries has no own_prefix argument and removes a bought /64
+			// when the size is below the target series' threshold. The configuration
+			// asks for the /64, so refuse before the move instead of silently
+			// dropping it.
+			if err := r.refuseIfSeriesChangeRemovesPrefix(ctx, id, target, change.Size); err != nil {
+				return err
+			}
+		}
 		res, err := r.clients.Server.ChangeServerSeries(ctx, connect.NewRequest(change))
 		if err != nil {
 			return err
@@ -477,7 +486,13 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 		}
 	}
 	resize := &phronv1.ResizeServerRequest{ServerId: id, Size: size}
-	if prefixChanged {
+	// own_prefix = true is always sent explicitly. Absent, the API keeps the
+	// Server's /64 only at a size from the series' threshold on and removes it
+	// below, which would leave the Server without the /64 the configuration
+	// asks for. Sent, a size below the threshold is refused (INVALID_ARGUMENT,
+	// problem "own_prefix") before anything changes. false is sent only when the
+	// Server has a /64 to give up.
+	if prefixChanged || wantPrefix {
 		resize.OwnPrefix = &wantPrefix
 	}
 	res, err := r.clients.Server.ResizeServer(ctx, connect.NewRequest(resize))
@@ -495,6 +510,27 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 		applyServer(ctx, plan, final, false)
 	}
 	return err
+}
+
+// refuseIfSeriesChangeRemovesPrefix asks the API whether the series change to
+// target, at the given size (nil keeps the Server's size), would remove the
+// Server's bought /64, and fails with that answer if so.
+func (r *serverResource) refuseIfSeriesChangeRemovesPrefix(ctx context.Context, id, target string, size *phronv1.ServerSize) error {
+	quote := &phronv1.QuoteServerSeriesChangeRequest{ServerId: id}
+	if size != nil {
+		quote.Size = size
+	}
+	res, err := r.clients.Server.QuoteServerSeriesChange(ctx, connect.NewRequest(quote))
+	if err != nil {
+		return err
+	}
+	for _, o := range res.Msg.GetOptions() {
+		if o.GetSeries().GetCode() == target && o.GetOwnPrefixRemoved() {
+			return fmt.Errorf("%s: own_prefix: this size is below the threshold of series %s for an own /64, so the series change would remove it; the Server keeps its series and nothing was changed. Set own_prefix = false to give the /64 up, or choose a size from the threshold on",
+				connect.CodeInvalidArgument, target)
+		}
+	}
+	return nil
 }
 
 func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {

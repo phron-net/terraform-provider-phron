@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0
+
+- A size below the Server series' threshold has no own /64, and a Server's own /64 is now removed by a resize or series change to such a size unless the configuration says otherwise. With `own_prefix = false` (or left out) the resize or series change removes a bought /64: the Server gets a /120 block and **a new IPv6 address (`ipv6_prefix`, `ssh_address`)**. With `own_prefix = true` the provider sends it on every resize, so a size below the threshold **fails the apply** with the API's `own_prefix` problem (`invalid_argument`) before anything changes, and a series change that would remove the /64 is refused before the move. Earlier releases kept a bought /64 below the threshold. Set `own_prefix = false` to give the /64 up deliberately.
+- Requires `github.com/phron-net/api` v0.20.0.
+
 ## 0.12.0
 
 - A Server's memory is no longer free: each series sells one memory figure per tier and vCPU count. `memory_gib` of `phron_server` and `phron_server_quote` must be one of those figures (the console's create page and the pricing listing show them); the smallest Shared Server, 2 vCPUs, has 2 GiB on every series, so `vcpus = 2, memory_gib = 4` is now refused. The examples use 2 GiB.
