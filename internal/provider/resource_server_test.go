@@ -99,7 +99,7 @@ func (f *fakeServerService) ResizeServer(_ context.Context, req *connect.Request
 	}
 	below := req.Msg.GetSize().GetVcpus() < fakeOwnPrefixMinVCPUs
 	if req.Msg.GetOwnPrefix() && below {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("own_prefix: the series offers an own /64 from 8 vCPUs on"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("own_prefix: the series offers an own /64 from 4 vCPUs on"))
 	}
 	s.Size = req.Msg.GetSize()
 	f.resizes = append(f.resizes, req.Msg)
@@ -122,7 +122,7 @@ func (f *fakeServerService) ResizeServer(_ context.Context, req *connect.Request
 // fakeOwnPrefixMinVCPUs is the series threshold of the fake API: ResizeServer
 // answers like the real one, so a size below it removes a bought /64 when
 // own_prefix is absent and is refused when it is true.
-const fakeOwnPrefixMinVCPUs = 8
+const fakeOwnPrefixMinVCPUs = 4
 
 func (f *fakeServerService) QuoteServerSeriesChange(_ context.Context, req *connect.Request[phronv1.QuoteServerSeriesChangeRequest]) (*connect.Response[phronv1.QuoteServerSeriesChangeResponse], error) {
 	f.mu.Lock()
