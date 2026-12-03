@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.0
+
+- `phron_server_quote`: the price attributes are renamed, because they hold the amount in the quote's `currency` and not always US dollars: `hourly_usd` is now `hourly_price`, `own_prefix_hourly_usd` is now `own_prefix_hourly_price` and `scheduled_disk_backup_hourly_usd` is now `scheduled_disk_backup_hourly_price`. The values are unchanged. Update every reference to the old names (for example `data.phron_server_quote.x.hourly_usd`).
+- Requires `github.com/phron-net/api` v0.22.0.
+
 ## 0.14.0
 
 - Changing `series_code` of a `phron_server` now quotes the move first and sends the configured `vcpus`, `memory_gib` and `disk_gib` with it. Each series sells its own memory figures and disk sizes, so the exact size of a Server seldom fits another series. When the configured size is not what the new series sells for those vCPUs, the apply fails before anything changes and says which `memory_gib` and `disk_gib` to set (the disk never shrinks); a series that cannot sell the Server at all, for example because it has more vCPUs than the series sells or needs Dedicated vCPUs the series lacks, fails with the series' own reason instead of "no room". Earlier releases sent the size only when it had changed and left the rest to the API.
