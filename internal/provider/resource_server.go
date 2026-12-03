@@ -125,7 +125,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Default:  booldefault.StaticBool(false),
 				Description: "Buy the Server its own IPv6 /64, billed hourly on top of the Server's size (see own_prefix_hourly_price of the phron_server_quote data source), instead of the free /120 block of addresses every Server has otherwise. Only sizes from the Server series' threshold on may buy one (phron_server_quote answers own_prefix_eligible); the API refuses the create or resize otherwise. " +
 					"Changing it later is an in-place update through ResizeServer, and it changes the Server's IPv6 address (ipv6_prefix and ssh_address) and restarts a running Server: the address you had stops working, so update DNS records and firewall rules that name it. " +
-					"A size below the series' threshold has no own /64: with own_prefix false or left out, a resize or series change to such a size removes a bought /64 (the Server then gets a /120 block, again with a new address). With own_prefix = true such a size is refused: the apply fails with the API's INVALID_ARGUMENT problem \"own_prefix\" before anything changes, and the Server keeps its /64 and its size. Set this to false to give the /64 up deliberately.",
+					"A size below the series' threshold has no own /64: with own_prefix false or left out, a resize or series change to such a size removes a bought /64 (the Server then gets a /120 block, again with a new address). With own_prefix = true such a size is refused: the apply fails before anything changes with invalid_argument and the API's sentence (\"An own IPv6 /64 needs at least N Shared vCPUs in the I-SPR series.\"), and the Server keeps its /64 and its size. Set this to false to give the /64 up deliberately.",
 			},
 			"tier": schema.StringAttribute{
 				Optional:      true,
@@ -483,7 +483,7 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 	// Server's /64 only at a size from the series' threshold on and removes it
 	// below, which would leave the Server without the /64 the configuration
 	// asks for. Sent, a size below the threshold is refused (INVALID_ARGUMENT,
-	// problem "own_prefix") before anything changes. false is sent only when the
+	// sentence about the own IPv6 /64) before anything changes. false is sent only when the
 	// Server has a /64 to give up.
 	if prefixChanged || wantPrefix {
 		resize.OwnPrefix = &wantPrefix
@@ -525,7 +525,7 @@ func (r *serverResource) checkSeriesChange(ctx context.Context, id, target strin
 				connect.CodeInvalidArgument, target, o.GetNoRoomReason())
 		}
 		if t.GetTier() != size.GetTier() || t.GetVcpus() != size.GetVcpus() || t.GetMemoryGib() != size.GetMemoryGib() || t.GetDiskGib() != size.GetDiskGib() {
-			return fmt.Errorf("%s: memory_gib, disk_gib: series %s does not sell this size; for %d vCPUs it sells %d GiB memory with at least %d GiB disk. Set memory_gib = %d and disk_gib = %d (a disk never shrinks) to move the Server there; the Server keeps its series and nothing was changed",
+			return fmt.Errorf("%s: memory_gib, disk_gib: series %s does not sell this size; the nearest it sells for %d vCPUs is %d GiB memory with at least %d GiB disk. Set memory_gib = %d and disk_gib = %d (a disk never shrinks) to move the Server there; the Server keeps its series and nothing was changed",
 				connect.CodeInvalidArgument, target, size.GetVcpus(), t.GetMemoryGib(), t.GetDiskGib(), t.GetMemoryGib(), t.GetDiskGib())
 		}
 		if wantPrefix && o.GetOwnPrefixRemoved() {

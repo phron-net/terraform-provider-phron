@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.1
+
+- Wording only: the `own_prefix` documentation now says what the apply prints (`invalid_argument` with the API's own /64 sentence) and no longer a problem name the error does not carry; the series-change refusal says "the nearest it sells" for the memory and disk it names.
+- Requires `github.com/phron-net/api` v0.22.0.
+
 ## 0.15.0
 
 - `phron_server_quote`: the price attributes are renamed, because they hold the amount in the quote's `currency` and not always US dollars: `hourly_usd` is now `hourly_price`, `own_prefix_hourly_usd` is now `own_prefix_hourly_price` and `scheduled_disk_backup_hourly_usd` is now `scheduled_disk_backup_hourly_price`. The values are unchanged. Update every reference to the old names (for example `data.phron_server_quote.x.hourly_usd`).
