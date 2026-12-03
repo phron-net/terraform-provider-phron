@@ -28,6 +28,10 @@ type fakeServerService struct {
 
 	resizes       []*phronv1.ResizeServerRequest
 	seriesChanges int
+	// seriesSells, when set, is the size the fake series sells for any quote; seriesCannotSell makes it sell nothing.
+	seriesSells      *phronv1.ServerSize
+	seriesCannotSell string
+	lastSeriesSize   *phronv1.ServerSize
 }
 
 func newFakeServerService() *fakeServerService {
@@ -135,15 +139,26 @@ func (f *fakeServerService) QuoteServerSeriesChange(_ context.Context, req *conn
 	if req.Msg.Size != nil {
 		vcpus = req.Msg.GetSize().GetVcpus()
 	}
-	return connect.NewResponse(&phronv1.QuoteServerSeriesChangeResponse{Options: []*phronv1.ServerSeriesChangeOption{
-		{Series: &phronv1.ServerSeries{Code: "A-RPH"}, AllowsTier: true, HasRoom: true, OwnPrefixRemoved: s.GetOwnPrefix() && vcpus < fakeOwnPrefixMinVCPUs},
-	}}), nil
+	// The target series sells what was asked, unless the test sets what it sells.
+	target := s.GetSize()
+	if req.Msg.Size != nil {
+		target = req.Msg.GetSize()
+	}
+	if f.seriesSells != nil {
+		target = f.seriesSells
+	}
+	opt := &phronv1.ServerSeriesChangeOption{Series: &phronv1.ServerSeries{Code: "A-RPH"}, AllowsTier: true, HasRoom: true, OwnPrefixRemoved: s.GetOwnPrefix() && vcpus < fakeOwnPrefixMinVCPUs, TargetSize: target}
+	if f.seriesCannotSell != "" {
+		opt.TargetSize, opt.HasRoom, opt.NoRoomReason = nil, false, f.seriesCannotSell
+	}
+	return connect.NewResponse(&phronv1.QuoteServerSeriesChangeResponse{Options: []*phronv1.ServerSeriesChangeOption{opt}}), nil
 }
 
 func (f *fakeServerService) ChangeServerSeries(_ context.Context, req *connect.Request[phronv1.ChangeServerSeriesRequest]) (*connect.Response[phronv1.ChangeServerSeriesResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.seriesChanges++
+	f.lastSeriesSize = req.Msg.GetSize()
 	s, ok := f.servers[req.Msg.GetServerId()]
 	if !ok {
 		return nil, connect.NewError(connect.CodeNotFound, errFake)
@@ -371,5 +386,41 @@ func TestServerSeriesChangeBelowThresholdWithOwnPrefixIsRefused(t *testing.T) {
 	}
 	if fake.seriesChanges != 0 || !fake.servers["srv-1"].GetOwnPrefix() {
 		t.Fatalf("the Server was moved or lost its /64 (series changes: %d)", fake.seriesChanges)
+	}
+}
+
+func TestServerSeriesChangeSendsTheConfiguredSizeAndRefusesAnotherSellingSize(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeServerService()
+	r := &serverResource{clients: newTestClients(t, fake, nil)}
+	m := testServerModel()
+	if err := r.doCreate(ctx, m); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	// The series sells the vCPUs with more memory and disk than configured: refused with the figures, nothing moved.
+	fake.seriesSells = &phronv1.ServerSize{Tier: fake.servers["srv-1"].GetSize().GetTier(), Vcpus: int32(m.VCPUs.ValueInt64()), MemoryGib: 44, DiskGib: 163}
+	plan := *m
+	plan.SeriesCode = types.StringValue("A-RPH")
+	err := r.doUpdate(ctx, &plan, m)
+	if err == nil || !strings.Contains(describe(err), "memory_gib = 44 and disk_gib = 163") {
+		t.Fatalf("want the figures the series sells, got %v", err)
+	}
+	if fake.seriesChanges != 0 {
+		t.Fatalf("the Server was moved (series changes: %d)", fake.seriesChanges)
+	}
+	// A series that cannot sell the Server says why.
+	fake.seriesSells = nil
+	fake.seriesCannotSell = "This series sells at most 30 Shared vCPUs, and this Server has more."
+	err = r.doUpdate(ctx, &plan, m)
+	if err == nil || !strings.Contains(describe(err), "sells at most 30 Shared vCPUs") || fake.seriesChanges != 0 {
+		t.Fatalf("want the series' own reason, got %v (changes %d)", err, fake.seriesChanges)
+	}
+	// A configuration set to what the series sells goes ahead, and the request carries that size.
+	fake.seriesCannotSell = ""
+	if err := r.doUpdate(ctx, &plan, m); err != nil {
+		t.Fatalf("series change: %v", err)
+	}
+	if fake.seriesChanges != 1 || fake.lastSeriesSize == nil || fake.lastSeriesSize.GetVcpus() != int32(m.VCPUs.ValueInt64()) {
+		t.Fatalf("the change did not carry the configured size: %v", fake.lastSeriesSize)
 	}
 }

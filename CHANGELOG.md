@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0
+
+- Changing `series_code` of a `phron_server` now quotes the move first and sends the configured `vcpus`, `memory_gib` and `disk_gib` with it. Each series sells its own memory figures and disk sizes, so the exact size of a Server seldom fits another series. When the configured size is not what the new series sells for those vCPUs, the apply fails before anything changes and says which `memory_gib` and `disk_gib` to set (the disk never shrinks); a series that cannot sell the Server at all, for example because it has more vCPUs than the series sells or needs Dedicated vCPUs the series lacks, fails with the series' own reason instead of "no room". Earlier releases sent the size only when it had changed and left the rest to the API.
+- Requires `github.com/phron-net/api` v0.21.0.
+
 ## 0.13.0
 
 - A size below the Server series' threshold has no own /64, and a Server's own /64 is now removed by a resize or series change to such a size unless the configuration says otherwise. With `own_prefix = false` (or left out) the resize or series change removes a bought /64: the Server gets a /120 block and **a new IPv6 address (`ipv6_prefix`, `ssh_address`)**. With `own_prefix = true` the provider sends it on every resize, so a size below the threshold **fails the apply** with the API's `own_prefix` problem (`invalid_argument`) before anything changes, and a series change that would remove the /64 is refused before the move. Earlier releases kept a bought /64 below the threshold. Set `own_prefix = false` to give the /64 up deliberately.

@@ -116,7 +116,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"series_code": schema.StringAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "The Server series (its code, for example \"I-SPR\") the Server runs in. Empty at creation: the standard series, \"I-SPR\". Set at creation, the platform places the Server in that series only and never substitutes another; a series with no room for the size fails the create. vCPU prices differ between series, and a series other than the standard one may have limited availability. Changing it later moves the Server to a host of the other series in place, with a restart (the Server then sees the new series' processor); a series with no room fails the apply. A size change in the same apply is made in that restart. Left out of the configuration, it is only read back.",
+				Description:   "The Server series (its code, for example \"I-SPR\") the Server runs in. Empty at creation: the standard series, \"I-SPR\". Set at creation, the platform places the Server in that series only and never substitutes another; a series with no room for the size fails the create. vCPU prices differ between series, and a series other than the standard one may have limited availability. Changing it later moves the Server to a host of the other series in place, with a restart (the Server then sees the new series' processor); a series with no room fails the apply. Each series sells its own memory figures and disk sizes, so the configured vcpus, memory_gib and disk_gib are sent with the move and must be what the new series sells for those vCPUs: when they are not, the apply fails before anything changes and names the memory and the least disk the series sells (set memory_gib and disk_gib to them; a disk never shrinks), and a series that cannot sell the Server at all (for example more vCPUs than it sells) fails with its reason. The size is applied in the same restart. Left out of the configuration, it is only read back.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"own_prefix": schema.BoolAttribute{
@@ -440,7 +440,7 @@ func (r *serverResource) Read(ctx context.Context, req resource.ReadRequest, res
 // doUpdate resizes the Server, moves it to another series, or buys or gives up
 // its own /64. Everything else forces a replacement, so the size, the series
 // and own_prefix are the only things that can differ between state and plan. A
-// series change carries a changed size in the same restart; a changed
+// series change carries the configured size in the same restart, after a quote has checked the series sells it; a changed
 // own_prefix is made by a ResizeServer after it, because ChangeServerSeries
 // does not take it.
 func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior *serverModel) error {
@@ -457,18 +457,11 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 		if err != nil {
 			return err
 		}
-		change := &phronv1.ChangeServerSeriesRequest{ServerId: id, SeriesCode: target, RequestId: requestID}
-		if plan.sizeChangedFrom(prior) {
-			change.Size = size
-		}
-		if wantPrefix {
-			// ChangeServerSeries has no own_prefix argument and removes a bought /64
-			// when the size is below the target series' threshold. The configuration
-			// asks for the /64, so refuse before the move instead of silently
-			// dropping it.
-			if err := r.refuseIfSeriesChangeRemovesPrefix(ctx, id, target, change.Size); err != nil {
-				return err
-			}
+		// The configuration's size is always sent, so the request equals what was quoted and checked below; the
+		// API's own default (the size the series sells nearest the Server's) would silently differ from it.
+		change := &phronv1.ChangeServerSeriesRequest{ServerId: id, SeriesCode: target, RequestId: requestID, Size: size}
+		if err := r.checkSeriesChange(ctx, id, target, size, wantPrefix); err != nil {
+			return err
 		}
 		res, err := r.clients.Server.ChangeServerSeries(ctx, connect.NewRequest(change))
 		if err != nil {
@@ -512,20 +505,30 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 	return err
 }
 
-// refuseIfSeriesChangeRemovesPrefix asks the API whether the series change to
-// target, at the given size (nil keeps the Server's size), would remove the
-// Server's bought /64, and fails with that answer if so.
-func (r *serverResource) refuseIfSeriesChangeRemovesPrefix(ctx context.Context, id, target string, size *phronv1.ServerSize) error {
-	quote := &phronv1.QuoteServerSeriesChangeRequest{ServerId: id}
-	if size != nil {
-		quote.Size = size
-	}
-	res, err := r.clients.Server.QuoteServerSeriesChange(ctx, connect.NewRequest(quote))
+// checkSeriesChange quotes the series change to target at the configured size and fails, before anything
+// changes, when the API's answer is not what the configuration asks for: the series cannot sell the Server, it
+// sells the vCPUs with other memory or disk than the configured (another series sells other figures; the error
+// names them so the configuration can be set to them), or the change would remove the /64 the configuration
+// asks for.
+func (r *serverResource) checkSeriesChange(ctx context.Context, id, target string, size *phronv1.ServerSize, wantPrefix bool) error {
+	res, err := r.clients.Server.QuoteServerSeriesChange(ctx, connect.NewRequest(&phronv1.QuoteServerSeriesChangeRequest{ServerId: id, Size: size}))
 	if err != nil {
 		return err
 	}
 	for _, o := range res.Msg.GetOptions() {
-		if o.GetSeries().GetCode() == target && o.GetOwnPrefixRemoved() {
+		if o.GetSeries().GetCode() != target {
+			continue
+		}
+		t := o.GetTargetSize()
+		if t == nil {
+			return fmt.Errorf("%s: series: series %s cannot take this Server: %s The Server keeps its series and nothing was changed",
+				connect.CodeInvalidArgument, target, o.GetNoRoomReason())
+		}
+		if t.GetTier() != size.GetTier() || t.GetVcpus() != size.GetVcpus() || t.GetMemoryGib() != size.GetMemoryGib() || t.GetDiskGib() != size.GetDiskGib() {
+			return fmt.Errorf("%s: memory_gib, disk_gib: series %s does not sell this size; for %d vCPUs it sells %d GiB memory with at least %d GiB disk. Set memory_gib = %d and disk_gib = %d (a disk never shrinks) to move the Server there; the Server keeps its series and nothing was changed",
+				connect.CodeInvalidArgument, target, size.GetVcpus(), t.GetMemoryGib(), t.GetDiskGib(), t.GetMemoryGib(), t.GetDiskGib())
+		}
+		if wantPrefix && o.GetOwnPrefixRemoved() {
 			return fmt.Errorf("%s: own_prefix: this size is below the threshold of series %s for an own /64, so the series change would remove it; the Server keeps its series and nothing was changed. Set own_prefix = false to give the /64 up, or choose a size from the threshold on",
 				connect.CodeInvalidArgument, target)
 		}
