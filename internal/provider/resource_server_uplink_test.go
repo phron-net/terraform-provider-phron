@@ -59,3 +59,24 @@ func TestServerUplinkChangeInPlace(t *testing.T) {
 		t.Fatalf("second uplink change: %+v", fake.uplinkChanges)
 	}
 }
+
+// A recorded 10 Gbps upgrade that is not installed yet reads as the tier asked for, with uplink_pending set, so a
+// plan with uplink = "10gbps" stays stable while the API still reports 1 Gbps.
+func TestApplyServerReadsAPendingUplinkAsTheRequestedTier(t *testing.T) {
+	ctx := context.Background()
+	m := testServerModel()
+	s := &phronv1.Server{
+		Uplink:          phronv1.ServerUplink_SERVER_UPLINK_1_GBPS_SHARED,
+		UplinkRequested: phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED,
+	}
+	applyServer(ctx, m, s, false)
+	if m.Uplink.ValueString() != "10gbps" || !m.UplinkPending.ValueBool() {
+		t.Fatalf("pending upgrade: uplink %q pending %v, want 10gbps and true", m.Uplink.ValueString(), m.UplinkPending.ValueBool())
+	}
+
+	s = &phronv1.Server{Uplink: phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED}
+	applyServer(ctx, m, s, false)
+	if m.Uplink.ValueString() != "10gbps" || m.UplinkPending.ValueBool() {
+		t.Fatalf("applied upgrade: uplink %q pending %v, want 10gbps and false", m.Uplink.ValueString(), m.UplinkPending.ValueBool())
+	}
+}

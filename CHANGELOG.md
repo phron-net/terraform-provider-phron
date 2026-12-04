@@ -5,7 +5,8 @@
 - `phron_server` takes `uplink`, `"1gbps"` (the default) or `"10gbps"`: the network uplink of the Server. The 10 Gbps uplink is shared with other Servers and has a fee on top of the price, which the price list gives (`uplink_hourly_price` of `phron_server_quote`); it includes 4 TB of outbound traffic a month, the 1 Gbps uplink 1 TB. Changing it on an existing Server is an in-place update, and moving to `10gbps` may restart the Server once.
 - `phron_server` takes `scheduled_disk_backups` (bool, default `false`): a daily disk backup of the Server, billed hourly per GiB of its disk while the Server is enrolled. A new Server is not enrolled; `true` turns the backups on and `false` turns them off, in place. The provider reads the setting back from the API.
 - `phron_server_quote` takes `uplink` (the uplink quoted) and answers `uplink_hourly_price` (the uplink's part of `hourly_price`) and `uplink_10g_available`.
-- Requires `github.com/phron-net/api` v0.23.0.
+- `phron_server` answers `uplink_pending` (bool): `true` while a `10gbps` uplink you asked for is recorded but not installed yet. When no host with a 10 Gbit link has room, the Server starts on 1 Gbps at the 1 Gbps price and the 10 Gbps link is added within about 1 business day; `uplink` reads `"10gbps"` in that time, so the plan stays stable.
+- Requires `github.com/phron-net/api` v0.24.0.
 
 ## 0.15.1
 

@@ -58,6 +58,7 @@ type serverModel struct {
 	SeriesCode              types.String `tfsdk:"series_code"`
 	OwnPrefix               types.Bool   `tfsdk:"own_prefix"`
 	Uplink                  types.String `tfsdk:"uplink"`
+	UplinkPending           types.Bool   `tfsdk:"uplink_pending"`
 	ScheduledDiskBackups    types.Bool   `tfsdk:"scheduled_disk_backups"`
 }
 
@@ -139,6 +140,10 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					stringvalidator.OneOf("1gbps", "10gbps"),
 				},
 				Description: "The network uplink: \"1gbps\" (default), shared with other Servers and without a fee, or \"10gbps\", shared with other Servers and charged a fee on top of the price. The 10gbps fee comes from the price list (see uplink_hourly_price of the phron_server_quote data source). 1gbps includes 1 TB of outbound traffic a month, 10gbps 4 TB. Changing it later is an in-place update through ChangeServerUplink, and moving to \"10gbps\" may restart the Server once.",
+			},
+			"uplink_pending": schema.BoolAttribute{
+				Computed:    true,
+				Description: "True while a 10gbps uplink you asked for is recorded but not installed yet: when no host with a 10 Gbit link has room, the Server runs on 1 Gbps at the 1 Gbps price and the 10 Gbps link is added within about 1 business day. uplink already reads \"10gbps\" in that time, so the plan stays stable; the API's own uplink field becomes 10 Gbps when the link is installed. False otherwise.",
 			},
 			"scheduled_disk_backups": schema.BoolAttribute{
 				Optional: true,
@@ -334,7 +339,15 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 		m.MemoryGiB = types.Int64Value(int64(sz.GetMemoryGib()))
 		m.DiskGiB = types.Int64Value(int64(sz.GetDiskGib()))
 	}
-	m.Uplink = types.StringValue(uplinkFromProto(s.GetUplink()))
+	// A 10 Gbps upgrade the platform has recorded but not applied reads as the tier the configuration asked for, so
+	// the plan and the state agree while the link is installed (about 1 business day); uplink_pending says so.
+	uplink := s.GetUplink()
+	pending := s.GetUplinkRequested() != phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED
+	if pending {
+		uplink = s.GetUplinkRequested()
+	}
+	m.Uplink = types.StringValue(uplinkFromProto(uplink))
+	m.UplinkPending = types.BoolValue(pending)
 	if keys := s.GetSshKeyIds(); len(keys) > 0 {
 		m.SSHKeyIDs = stringsToSet(keys)
 	}
@@ -596,7 +609,7 @@ func (r *serverResource) changeUplink(ctx context.Context, plan *serverModel, id
 	}
 	applyServer(ctx, plan, res.Msg.GetServer(), false)
 	final, err := r.waitServer(ctx, id, "the uplink change to finish", func(s *phronv1.Server) bool {
-		return s.GetUplink() == uplink && !s.GetResizing() && (s.GetState() == phronv1.ServerState_SERVER_STATE_RUNNING || s.GetState() == phronv1.ServerState_SERVER_STATE_STOPPED)
+		return (s.GetUplink() == uplink || s.GetUplinkRequested() == uplink) && !s.GetResizing() && (s.GetState() == phronv1.ServerState_SERVER_STATE_RUNNING || s.GetState() == phronv1.ServerState_SERVER_STATE_STOPPED)
 	})
 	if final != nil {
 		applyServer(ctx, plan, final, false)
