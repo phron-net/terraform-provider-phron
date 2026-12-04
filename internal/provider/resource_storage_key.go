@@ -48,6 +48,8 @@ type storageKeyModel struct {
 	Status          types.String `tfsdk:"status"`
 	CreatedBy       types.String `tfsdk:"created_by"`
 	OwnerKind       types.String `tfsdk:"owner_kind"`
+
+	DedicatedStorageID types.String `tfsdk:"dedicated_storage_id"`
 }
 
 func (r *storageKeyResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -114,6 +116,11 @@ func (r *storageKeyResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"workspace_id": schema.StringAttribute{
 				Optional:      true,
 				Description:   "The Workspace of the storage. Empty means the Organization's default Workspace.",
+				PlanModifiers: replace,
+			},
+			"dedicated_storage_id": schema.StringAttribute{
+				Optional:      true,
+				Description:   "The dedicated storage (phron_dedicated_storage.id) the key is for; the key reaches that storage's buckets only. Unset: shared storage. Changing it replaces the key.",
 				PlanModifiers: replace,
 			},
 			"access_key_id": schema.StringAttribute{
@@ -246,6 +253,8 @@ func (r *storageKeyResource) doCreate(ctx context.Context, m *storageKeyModel) e
 		BucketNames: buckets,
 		WorkspaceId: m.WorkspaceID.ValueString(),
 		Location:    m.Location.ValueString(),
+
+		DedicatedHiveId: m.DedicatedStorageID.ValueString(),
 		// The provider signs in with an API client, which can create Workspace Keys only.
 		OwnerKind: phronv1.StorageKeyOwnerKind_STORAGE_KEY_OWNER_KIND_WORKSPACE,
 	}
@@ -299,6 +308,8 @@ func (r *storageKeyResource) doRead(ctx context.Context, m *storageKeyModel) (go
 	res, err := r.clients.Storage.ListStorageKeys(ctx, connect.NewRequest(&phronv1.ListStorageKeysRequest{
 		WorkspaceId: m.WorkspaceID.ValueString(),
 		Location:    m.Location.ValueString(),
+
+		DedicatedHiveId: m.DedicatedStorageID.ValueString(),
 	}))
 	if isNotFound(err) {
 		return true, nil

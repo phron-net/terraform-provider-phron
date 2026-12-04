@@ -33,6 +33,8 @@ type storageBucketLimitModel struct {
 	Location    types.String `tfsdk:"location"`
 	WorkspaceID types.String `tfsdk:"workspace_id"`
 	Phase       types.String `tfsdk:"phase"`
+
+	DedicatedStorageID types.String `tfsdk:"dedicated_storage_id"`
 }
 
 func (r *storageBucketLimitResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -68,6 +70,11 @@ func (r *storageBucketLimitResource) Schema(_ context.Context, _ resource.Schema
 				Description:   "The Workspace of the bucket. Empty means the Organization's default Workspace.",
 				PlanModifiers: replace,
 			},
+			"dedicated_storage_id": schema.StringAttribute{
+				Optional:      true,
+				Description:   "The dedicated storage (phron_dedicated_storage.id) the bucket is in. Unset: shared storage. Changing it replaces the resource.",
+				PlanModifiers: replace,
+			},
 			"phase": schema.StringAttribute{
 				Computed:    true,
 				Description: "How far the limit has reached the storage servers: applying, applied, not_converged or not_verifiable.",
@@ -99,6 +106,8 @@ func (r *storageBucketLimitResource) doSet(ctx context.Context, m *storageBucket
 		LimitBytes:  m.LimitBytes.ValueInt64(),
 		WorkspaceId: m.WorkspaceID.ValueString(),
 		Location:    m.Location.ValueString(),
+
+		DedicatedHiveId: m.DedicatedStorageID.ValueString(),
 	}))
 	if err != nil {
 		return err
@@ -122,7 +131,7 @@ func (r *storageBucketLimitResource) Create(ctx context.Context, req resource.Cr
 }
 
 func (r *storageBucketLimitResource) doRead(ctx context.Context, m *storageBucketLimitModel) (gone bool, err error) {
-	b, err := findBucket(ctx, r.clients, m.WorkspaceID.ValueString(), m.Location.ValueString(), m.BucketName.ValueString())
+	b, err := findBucket(ctx, r.clients, m.WorkspaceID.ValueString(), m.Location.ValueString(), m.DedicatedStorageID.ValueString(), m.BucketName.ValueString())
 	if isNotFound(err) {
 		return true, nil
 	}
@@ -178,6 +187,8 @@ func (r *storageBucketLimitResource) Delete(ctx context.Context, req resource.De
 		BucketName:  m.BucketName.ValueString(),
 		WorkspaceId: m.WorkspaceID.ValueString(),
 		Location:    m.Location.ValueString(),
+
+		DedicatedHiveId: m.DedicatedStorageID.ValueString(),
 	}))
 	if err != nil && !isNotFound(err) {
 		addErr(&resp.Diagnostics, fmt.Sprintf("Removing the limit of bucket %s failed", m.BucketName.ValueString()), err)

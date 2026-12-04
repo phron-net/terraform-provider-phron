@@ -314,6 +314,7 @@ type storageOverviewModel struct {
 	ID                 types.String    `tfsdk:"id"`
 	WorkspaceID        types.String    `tfsdk:"workspace_id"`
 	Location           types.String    `tfsdk:"location"`
+	DedicatedStorageID types.String    `tfsdk:"dedicated_storage_id"`
 	State              types.String    `tfsdk:"state"`
 	EndpointURL        types.String    `tfsdk:"endpoint_url"`
 	Region             types.String    `tfsdk:"region"`
@@ -344,6 +345,7 @@ func (d *storageOverviewDataSource) Schema(_ context.Context, _ datasource.Schem
 			"id":                               schema.StringAttribute{Computed: true, Description: "The Workspace id the overview describes."},
 			"workspace_id":                     schema.StringAttribute{Optional: true, Description: "The Workspace; empty means the Organization's default Workspace."},
 			"location":                         schema.StringAttribute{Optional: true, Description: "The Location of the storage, when the Workspace has storage in more than one."},
+			"dedicated_storage_id":             schema.StringAttribute{Optional: true, Description: "A dedicated storage (phron_dedicated_storage.id) of the Workspace; unset means its shared storage."},
 			"state":                            schema.StringAttribute{Computed: true, Description: "The storage state, for example \"active\" or \"not_created\"."},
 			"endpoint_url":                     schema.StringAttribute{Computed: true, Description: "The S3 endpoint; empty until the storage exists."},
 			"region":                           schema.StringAttribute{Computed: true, Description: "The S3 signing region."},
@@ -380,8 +382,9 @@ func (d *storageOverviewDataSource) Read(ctx context.Context, req datasource.Rea
 		return
 	}
 	res, err := d.clients.Storage.GetStorageOverview(ctx, connect.NewRequest(&phronv1.GetStorageOverviewRequest{
-		WorkspaceId: m.WorkspaceID.ValueString(),
-		Location:    m.Location.ValueString(),
+		WorkspaceId:     m.WorkspaceID.ValueString(),
+		Location:        m.Location.ValueString(),
+		DedicatedHiveId: m.DedicatedStorageID.ValueString(),
 	}))
 	if err != nil {
 		addErr(&resp.Diagnostics, "Reading the storage overview failed", err)

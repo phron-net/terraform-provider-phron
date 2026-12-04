@@ -41,6 +41,7 @@ type storageBucketModel struct {
 	ObjectLock                     types.Bool   `tfsdk:"object_lock"`
 	ObjectLockDefaultRetentionDays types.Int64  `tfsdk:"object_lock_default_retention_days"`
 	LimitBytes                     types.Int64  `tfsdk:"limit_bytes"`
+	DedicatedStorageID             types.String `tfsdk:"dedicated_storage_id"`
 }
 
 func (r *storageBucketResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -77,6 +78,11 @@ func (r *storageBucketResource) Schema(_ context.Context, _ resource.SchemaReque
 				Description:   "The Workspace the bucket belongs to. Empty means the Organization's default Workspace.",
 				PlanModifiers: []planmodifier.String{replaceUnlessImported()},
 			},
+			"dedicated_storage_id": schema.StringAttribute{
+				Optional:      true,
+				Description:   "The dedicated storage (phron_dedicated_storage.id) the bucket is in. Unset: shared storage. Changing it replaces the bucket.",
+				PlanModifiers: []planmodifier.String{replaceUnlessImported()},
+			},
 			"object_lock": schema.BoolAttribute{
 				Optional:      true,
 				Computed:      true,
@@ -110,6 +116,8 @@ func (m *storageBucketModel) createRequest() *phronv1.CreateStorageBucketRequest
 		Name:        m.Name.ValueString(),
 		Location:    m.Location.ValueString(),
 		WorkspaceId: m.WorkspaceID.ValueString(),
+
+		DedicatedHiveId: m.DedicatedStorageID.ValueString(),
 	}
 	if !m.LimitBytes.IsNull() && !m.LimitBytes.IsUnknown() {
 		req.LimitBytes = proto.Int64(m.LimitBytes.ValueInt64())
@@ -167,10 +175,11 @@ func (r *storageBucketResource) Create(ctx context.Context, req resource.CreateR
 
 // findBucket lists the buckets of the storage the model names and returns the
 // one called fullName, or nil.
-func findBucket(ctx context.Context, c *Clients, workspaceID, location, fullName string) (*phronv1.StorageBucketItem, error) {
+func findBucket(ctx context.Context, c *Clients, workspaceID, location, dedicatedStorageID, fullName string) (*phronv1.StorageBucketItem, error) {
 	res, err := c.Storage.ListStorageBuckets(ctx, connect.NewRequest(&phronv1.ListStorageBucketsRequest{
-		WorkspaceId: workspaceID,
-		Location:    location,
+		WorkspaceId:     workspaceID,
+		Location:        location,
+		DedicatedHiveId: dedicatedStorageID,
 	}))
 	if err != nil {
 		return nil, err
@@ -191,7 +200,7 @@ func (r *storageBucketResource) doRead(ctx context.Context, m *storageBucketMode
 	if full == "" {
 		full = m.ID.ValueString()
 	}
-	b, err := findBucket(ctx, r.clients, m.WorkspaceID.ValueString(), m.Location.ValueString(), full)
+	b, err := findBucket(ctx, r.clients, m.WorkspaceID.ValueString(), m.Location.ValueString(), m.DedicatedStorageID.ValueString(), full)
 	if isNotFound(err) {
 		return true, nil
 	}
@@ -206,8 +215,9 @@ func (r *storageBucketResource) doRead(ctx context.Context, m *storageBucketMode
 	if m.Name.IsNull() || m.Name.IsUnknown() {
 		// An imported bucket: name is the part after the Cell's bucket name prefix.
 		o, err := r.clients.Storage.GetStorageOverview(ctx, connect.NewRequest(&phronv1.GetStorageOverviewRequest{
-			WorkspaceId: m.WorkspaceID.ValueString(),
-			Location:    m.Location.ValueString(),
+			WorkspaceId:     m.WorkspaceID.ValueString(),
+			Location:        m.Location.ValueString(),
+			DedicatedHiveId: m.DedicatedStorageID.ValueString(),
 		}))
 		if err != nil {
 			return false, err
@@ -269,15 +279,15 @@ func (r *storageBucketResource) doUpdate(ctx context.Context, plan, prior *stora
 		}
 	}
 	if !plan.LimitBytes.Equal(prior.LimitBytes) {
-		full, ws, loc := plan.FullName.ValueString(), plan.WorkspaceID.ValueString(), plan.Location.ValueString()
+		full, ws, loc, hive := plan.FullName.ValueString(), plan.WorkspaceID.ValueString(), plan.Location.ValueString(), plan.DedicatedStorageID.ValueString()
 		if plan.LimitBytes.IsNull() {
 			_, err := r.clients.Storage.ClearStorageBucketLimit(ctx, connect.NewRequest(&phronv1.ClearStorageBucketLimitRequest{
-				BucketName: full, WorkspaceId: ws, Location: loc,
+				BucketName: full, WorkspaceId: ws, Location: loc, DedicatedHiveId: hive,
 			}))
 			return err
 		}
 		_, err := r.clients.Storage.SetStorageBucketLimit(ctx, connect.NewRequest(&phronv1.SetStorageBucketLimitRequest{
-			BucketName: full, LimitBytes: plan.LimitBytes.ValueInt64(), WorkspaceId: ws, Location: loc,
+			BucketName: full, LimitBytes: plan.LimitBytes.ValueInt64(), WorkspaceId: ws, Location: loc, DedicatedHiveId: hive,
 		}))
 		return err
 	}
@@ -300,9 +310,10 @@ func (r *storageBucketResource) Update(ctx context.Context, req resource.UpdateR
 
 func (r *storageBucketResource) doDelete(ctx context.Context, m *storageBucketModel) error {
 	_, err := r.clients.Storage.DeleteStorageBucket(ctx, connect.NewRequest(&phronv1.DeleteStorageBucketRequest{
-		Name:        m.FullName.ValueString(),
-		WorkspaceId: m.WorkspaceID.ValueString(),
-		Location:    m.Location.ValueString(),
+		Name:            m.FullName.ValueString(),
+		WorkspaceId:     m.WorkspaceID.ValueString(),
+		Location:        m.Location.ValueString(),
+		DedicatedHiveId: m.DedicatedStorageID.ValueString(),
 	}))
 	if err != nil && !isNotFound(err) {
 		return err
@@ -321,8 +332,14 @@ func (r *storageBucketResource) Delete(ctx context.Context, req resource.DeleteR
 	}
 }
 
-// ImportState imports a bucket by its full name (the id): `terraform import phron_storage_bucket.x <full name>`.
+// ImportState imports a bucket by its full name (the id): `terraform import phron_storage_bucket.x <full name>`, or
+// `<dedicated storage id>/<full name>` for a bucket in a dedicated storage (a bucket name has no "/").
 func (r *storageBucketResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("full_name"), req.ID)...)
+	full := req.ID
+	if hive, name, ok := strings.Cut(req.ID, "/"); ok {
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("dedicated_storage_id"), hive)...)
+		full = name
+	}
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), full)...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("full_name"), full)...)
 }

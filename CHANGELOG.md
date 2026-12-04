@@ -6,7 +6,10 @@
 - With no 10 Gbit room, `"10gbps"` is refused as a whole and the API records the wish: the apply fails with "No 10 Gbps room in this Location now", the Server stays on 1 Gbps, `uplink` reads `"10gbps"` and `uplink_pending` is `true`, so the next plan has no change. You are emailed once a host has room; then choose 10 Gbps on the Server's Resize card. This replaces the 0.16.0 note that the 10 Gbps link is added within about 1 business day.
 - A create with `"10gbps"` and no room is still created on `"1gbps"`, with the same wish recorded.
 - An update that fails part way saves the steps that went through in the state, not the configuration.
-- Requires `github.com/phron-net/api` v0.25.0 (`ChangeServerUplink` is removed from the API).
+- New resource `phron_dedicated_storage`: dedicated Object Storage, storage of the Organization's own in one Location with its own S3 endpoint and bucket names, at a monthly fee billed by the hour. It takes `name`, `location`, optional `workspace_id`, and `accepted_monthly_fee` and `accepted_currency`, the price you accept: the create fails when the price in force differs. The apply waits until the storage is active. Destroying it deletes every bucket and object in it. An Organization may have 5 unless Phron changed its limit. Import by id, or `<workspace id>/<id>`.
+- New data source `phron_dedicated_storage_quote`: the monthly and hourly fee, the included stored bytes, the price above them, whether a Location can take one now, and the Organization's limit and count.
+- `phron_storage_bucket`, `phron_storage_bucket_limit`, `phron_storage_key` and the `phron_storage_overview` data source take `dedicated_storage_id`: set, they act on that dedicated storage; unset, on shared storage as before. A bucket in a dedicated storage imports as `<dedicated storage id>/<full name>`.
+- Requires `github.com/phron-net/api` v0.26.0 (`ChangeServerUplink` is removed from the API; dedicated storage is added).
 
 ## 0.16.0
 

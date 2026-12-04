@@ -1,0 +1,273 @@
+package provider
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
+)
+
+var (
+	_ resource.Resource                = (*dedicatedStorageResource)(nil)
+	_ resource.ResourceWithConfigure   = (*dedicatedStorageResource)(nil)
+	_ resource.ResourceWithImportState = (*dedicatedStorageResource)(nil)
+)
+
+// NewDedicatedStorageResource returns the phron_dedicated_storage resource.
+func NewDedicatedStorageResource() resource.Resource { return &dedicatedStorageResource{} }
+
+type dedicatedStorageResource struct {
+	clients *Clients
+}
+
+type dedicatedStorageModel struct {
+	ID                 types.String `tfsdk:"id"`
+	Name               types.String `tfsdk:"name"`
+	Location           types.String `tfsdk:"location"`
+	WorkspaceID        types.String `tfsdk:"workspace_id"`
+	AcceptedMonthlyFee types.String `tfsdk:"accepted_monthly_fee"`
+	AcceptedCurrency   types.String `tfsdk:"accepted_currency"`
+	RequestID          types.String `tfsdk:"request_id"`
+	Region             types.String `tfsdk:"region"`
+	EndpointURL        types.String `tfsdk:"endpoint_url"`
+	State              types.String `tfsdk:"state"`
+	CreatedAt          types.String `tfsdk:"created_at"`
+}
+
+func (r *dedicatedStorageResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_dedicated_storage"
+}
+
+func (r *dedicatedStorageResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	keep := []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
+	resp.Schema = schema.Schema{
+		Description: "Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It has a monthly fee, billed by the hour from the first whole hour it is active, and includes some stored bytes (see phron_dedicated_storage_quote). An Organization may have a limited number (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good.",
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{
+				Computed:      true,
+				Description:   "The dedicated storage's id.",
+				PlanModifiers: keep,
+			},
+			"name": schema.StringAttribute{
+				Required:      true,
+				Description:   "A name for it, 1 to 63 letters, digits, spaces, `-`, `_` and `.`, unique among the Workspace's dedicated storages. Changing it replaces the storage.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
+			},
+			"location": schema.StringAttribute{
+				Required:      true,
+				Description:   "The Location id it lives in (data.phron_locations). Changing it replaces the storage.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
+			},
+			"workspace_id": schema.StringAttribute{
+				Optional:      true,
+				Description:   "The Workspace it belongs to. Empty means the Organization's default Workspace. Changing it replaces the storage.",
+				PlanModifiers: []planmodifier.String{replaceUnlessImported()},
+			},
+			"accepted_monthly_fee": schema.StringAttribute{
+				Required:    true,
+				Description: "The monthly fee you accept, exactly as data.phron_dedicated_storage_quote answers it (for example \"199.00\"). The create fails when the price in force differs, so a price change is never accepted silently. Read only at creation: a later change updates the state and nothing else.",
+			},
+			"accepted_currency": schema.StringAttribute{
+				Required:    true,
+				Description: "The currency of accepted_monthly_fee, as the quote answers it (for example \"EUR\"). Read only at creation, like accepted_monthly_fee.",
+			},
+			"request_id": schema.StringAttribute{
+				Computed:      true,
+				Description:   "The idempotency key the provider sent with the create, so a retried create cannot make a second storage.",
+				PlanModifiers: keep,
+			},
+			"region": schema.StringAttribute{
+				Computed:      true,
+				Description:   "The S3 signing region of the Location, for example \"eu-fsn-1\".",
+				PlanModifiers: keep,
+			},
+			"endpoint_url": schema.StringAttribute{
+				Computed:      true,
+				Description:   "The S3 endpoint of this storage (path-style).",
+				PlanModifiers: keep,
+			},
+			"state": schema.StringAttribute{
+				Computed:    true,
+				Description: "The storage state, for example \"active\" or \"writes_blocked\".",
+			},
+			"created_at": schema.StringAttribute{
+				Computed:      true,
+				Description:   "When it was created, RFC 3339.",
+				PlanModifiers: keep,
+			},
+		},
+	}
+}
+
+func (r *dedicatedStorageResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	c, err := clientsFrom(req.ProviderData)
+	if err != nil {
+		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
+		return
+	}
+	r.clients = c
+}
+
+// fromHive copies what the API answers into the model.
+func (m *dedicatedStorageModel) fromHive(h *phronv1.DedicatedHive) {
+	m.ID = types.StringValue(h.GetId())
+	m.Name = types.StringValue(h.GetName())
+	m.Location = types.StringValue(h.GetLocation())
+	m.Region = types.StringValue(h.GetRegion())
+	m.EndpointURL = types.StringValue(h.GetEndpointUrl())
+	m.State = types.StringValue(enumWord("STORAGE_TENANT_STATE_", h.GetState().String()))
+	if h.GetCreatedAt() != nil {
+		m.CreatedAt = types.StringValue(h.GetCreatedAt().AsTime().UTC().Format(time.RFC3339))
+	} else {
+		m.CreatedAt = types.StringValue("")
+	}
+	// The API names the Workspace it resolved; keep an empty configuration empty.
+	if !m.WorkspaceID.IsNull() && m.WorkspaceID.ValueString() != "" {
+		m.WorkspaceID = types.StringValue(h.GetWorkspaceId())
+	}
+}
+
+// findHive lists the Workspace's dedicated storages and returns the one with the id, or nil.
+func findHive(ctx context.Context, c *Clients, workspaceID, id string) (*phronv1.DedicatedHive, error) {
+	res, err := c.Storage.ListDedicatedHives(ctx, connect.NewRequest(&phronv1.ListDedicatedHivesRequest{WorkspaceId: workspaceID}))
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range res.Msg.GetHives() {
+		if h.GetId() == id {
+			return h, nil
+		}
+	}
+	return nil, nil
+}
+
+func (r *dedicatedStorageResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var m dedicatedStorageModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	requestID, err := newRequestID()
+	if err != nil {
+		addErr(&resp.Diagnostics, "Creating the dedicated storage failed", err)
+		return
+	}
+	m.RequestID = types.StringValue(requestID)
+	createReq := &phronv1.CreateDedicatedHiveRequest{
+		WorkspaceId:        m.WorkspaceID.ValueString(),
+		Location:           m.Location.ValueString(),
+		Name:               m.Name.ValueString(),
+		RequestId:          requestID,
+		AcceptedMonthlyFee: m.AcceptedMonthlyFee.ValueString(),
+		AcceptedCurrency:   m.AcceptedCurrency.ValueString(),
+	}
+	var hive *phronv1.DedicatedHive
+	// The request_id makes the create idempotent, so a dropped answer is retried safely.
+	err = retryUnavailable(ctx, func() error {
+		res, err := r.clients.Storage.CreateDedicatedHive(ctx, connect.NewRequest(createReq))
+		if err != nil {
+			return err
+		}
+		hive = res.Msg.GetHive()
+		return nil
+	})
+	if err != nil {
+		addErr(&resp.Diagnostics, "Creating the dedicated storage failed", err)
+		return
+	}
+	m.fromHive(hive)
+	// Saved before the wait, so a storage that fails or times out is in the state and a destroy removes it.
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	err = pollUntil(ctx, "the dedicated storage to be ready", storageTimeout, func(ctx context.Context) (bool, error) {
+		h, err := findHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.ID.ValueString())
+		if err != nil {
+			return false, err
+		}
+		if h == nil {
+			return false, fmt.Errorf("the dedicated storage %s is gone", m.ID.ValueString())
+		}
+		m.fromHive(h)
+		switch h.GetState() {
+		case phronv1.StorageTenantState_STORAGE_TENANT_STATE_PROVISIONING:
+			return false, nil
+		case phronv1.StorageTenantState_STORAGE_TENANT_STATE_FAILED:
+			return false, fmt.Errorf("the dedicated storage could not be prepared; destroy it and create a new one")
+		}
+		return true, nil
+	})
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	if err != nil {
+		addErr(&resp.Diagnostics, "Preparing the dedicated storage failed", err)
+	}
+}
+
+func (r *dedicatedStorageResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var m dedicatedStorageModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	h, err := findHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.ID.ValueString())
+	if isNotFound(err) || (err == nil && (h == nil || h.GetState() == phronv1.StorageTenantState_STORAGE_TENANT_STATE_DELETING)) {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+	if err != nil {
+		addErr(&resp.Diagnostics, "Reading the dedicated storage failed", err)
+		return
+	}
+	m.fromHive(h)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+// Update only takes accepted_monthly_fee and accepted_currency into the state: the API reads them at creation only.
+func (r *dedicatedStorageResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var plan, prior dedicatedStorageModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	prior.AcceptedMonthlyFee, prior.AcceptedCurrency = plan.AcceptedMonthlyFee, plan.AcceptedCurrency
+	resp.Diagnostics.Append(resp.State.Set(ctx, &prior)...)
+}
+
+func (r *dedicatedStorageResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var m dedicatedStorageModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	_, err := r.clients.Storage.DeleteStorage(ctx, connect.NewRequest(&phronv1.DeleteStorageRequest{
+		// The API asks for the storage's name as the typed confirmation.
+		Confirmation:    m.Name.ValueString(),
+		WorkspaceId:     m.WorkspaceID.ValueString(),
+		DedicatedHiveId: m.ID.ValueString(),
+	}))
+	if err != nil && !isNotFound(err) {
+		addErr(&resp.Diagnostics, "Deleting the dedicated storage failed", err)
+	}
+}
+
+// ImportState imports by id, or by "<workspace_id>/<id>" for a storage outside the default Workspace.
+func (r *dedicatedStorageResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	id := req.ID
+	if ws, rest, ok := strings.Cut(req.ID, "/"); ok {
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("workspace_id"), ws)...)
+		id = rest
+	}
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), id)...)
+}
