@@ -28,6 +28,9 @@ type fakeServerService struct {
 
 	resizes       []*phronv1.ResizeServerRequest
 	seriesChanges int
+	uplinkChanges []*phronv1.ChangeServerUplinkRequest
+	enrols        int
+	unenrols      int
 	// seriesSells, when set, is the size the fake series sells for any quote; seriesCannotSell makes it sell nothing.
 	seriesSells      *phronv1.ServerSize
 	seriesCannotSell string
@@ -59,6 +62,7 @@ func (f *fakeServerService) CreateServer(_ context.Context, req *connect.Request
 		SshKeyIds:       m.GetSshKeyIds(),
 		Size:            m.GetSize(),
 		Location:        m.GetLocation(),
+		Uplink:          m.GetUplink(),
 		WorkspaceId:     "ws-default",
 		Ipv6Prefix:      "2001:db8:1::/64",
 		SshAddress:      "2001:db8:1::1",
@@ -167,6 +171,42 @@ func (f *fakeServerService) ChangeServerSeries(_ context.Context, req *connect.R
 	return connect.NewResponse(&phronv1.ChangeServerSeriesResponse{Server: s}), nil
 }
 
+func (f *fakeServerService) ChangeServerUplink(_ context.Context, req *connect.Request[phronv1.ChangeServerUplinkRequest]) (*connect.Response[phronv1.ChangeServerUplinkResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.uplinkChanges = append(f.uplinkChanges, req.Msg)
+	s, ok := f.servers[req.Msg.GetServerId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errFake)
+	}
+	s.Uplink = req.Msg.GetUplink()
+	return connect.NewResponse(&phronv1.ChangeServerUplinkResponse{Server: s}), nil
+}
+
+func (f *fakeServerService) EnrollServerDiskBackups(_ context.Context, req *connect.Request[phronv1.EnrollServerDiskBackupsRequest]) (*connect.Response[phronv1.EnrollServerDiskBackupsResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.enrols++
+	s, ok := f.servers[req.Msg.GetServerId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errFake)
+	}
+	s.ScheduledDiskBackupsEnrolled = true
+	return connect.NewResponse(&phronv1.EnrollServerDiskBackupsResponse{Server: s}), nil
+}
+
+func (f *fakeServerService) UnenrollServerDiskBackups(_ context.Context, req *connect.Request[phronv1.UnenrollServerDiskBackupsRequest]) (*connect.Response[phronv1.UnenrollServerDiskBackupsResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.unenrols++
+	s, ok := f.servers[req.Msg.GetServerId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errFake)
+	}
+	s.ScheduledDiskBackupsEnrolled = false
+	return connect.NewResponse(&phronv1.UnenrollServerDiskBackupsResponse{Server: s}), nil
+}
+
 func (f *fakeServerService) DeleteServer(_ context.Context, req *connect.Request[phronv1.DeleteServerRequest]) (*connect.Response[phronv1.DeleteServerResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -198,6 +238,39 @@ func testServerModel() *serverModel {
 		IPv6Prefix:              types.StringUnknown(),
 		SSHAddress:              types.StringUnknown(),
 		OwnPrefix:               types.BoolValue(false),
+		Uplink:                  types.StringValue("1gbps"),
+		ScheduledDiskBackups:    types.BoolValue(false),
+	}
+}
+
+// A 10 Gbps Server created with scheduled disk backups is sent on that uplink, and enrolled once it runs.
+func TestServerCreateWithTenGbpsUplinkAndScheduledDiskBackups(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeServerService()
+	r := &serverResource{clients: newTestClients(t, fake, nil)}
+	m := testServerModel()
+	m.Uplink = types.StringValue("10gbps")
+	m.ScheduledDiskBackups = types.BoolValue(true)
+	if err := r.doCreate(ctx, m); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if got := fake.lastCreate.GetUplink(); got != phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED {
+		t.Fatalf("create sent uplink %v, want 10 Gbps", got)
+	}
+	if fake.enrols != 1 || !fake.servers["srv-1"].GetScheduledDiskBackupsEnrolled() {
+		t.Fatalf("the new Server was not enrolled in scheduled disk backups (enrols %d)", fake.enrols)
+	}
+	if m.Uplink.ValueString() != "10gbps" || !m.ScheduledDiskBackups.ValueBool() {
+		t.Fatalf("model after create: uplink=%q backups=%v", m.Uplink.ValueString(), m.ScheduledDiskBackups.ValueBool())
+	}
+	// Read maps the API's uplink and enrolment back.
+	read := *m
+	gone, err := r.doRead(ctx, &read)
+	if err != nil || gone {
+		t.Fatalf("read: gone=%v err=%v", gone, err)
+	}
+	if read.Uplink.ValueString() != "10gbps" || !read.ScheduledDiskBackups.ValueBool() {
+		t.Fatalf("read mapped uplink=%q backups=%v", read.Uplink.ValueString(), read.ScheduledDiskBackups.ValueBool())
 	}
 }
 

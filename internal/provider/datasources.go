@@ -5,9 +5,11 @@ import (
 	"fmt"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
@@ -191,6 +193,9 @@ type serverQuoteModel struct {
 	OwnPrefix                      types.Bool   `tfsdk:"own_prefix"`
 	OwnPrefixEligible              types.Bool   `tfsdk:"own_prefix_eligible"`
 	OwnPrefixHourlyPrice           types.String `tfsdk:"own_prefix_hourly_price"`
+	Uplink                         types.String `tfsdk:"uplink"`
+	UplinkHourlyPrice              types.String `tfsdk:"uplink_hourly_price"`
+	Uplink10GAvailable             types.Bool   `tfsdk:"uplink_10g_available"`
 	Available                      types.Bool   `tfsdk:"available"`
 	UnavailableReason              types.String `tfsdk:"unavailable_reason"`
 	Problems                       types.List   `tfsdk:"problems"`
@@ -221,7 +226,16 @@ func (d *serverQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 			"own_prefix_hourly_price":            schema.StringAttribute{Computed: true, Description: "The own /64's part of hourly_price in the currency attribute; \"0\" for a quote without one."},
 			"available":                          schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size can be created now in the Location."},
 			"unavailable_reason":                 schema.StringAttribute{Computed: true, Description: "Why not, when available is false."},
-			"problems":                           schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "Size rules the size breaks, as \"field: reason\"."},
+			"uplink": schema.StringAttribute{
+				Optional: true,
+				Validators: []validator.String{
+					stringvalidator.OneOf("1gbps", "10gbps"),
+				},
+				Description: "The uplink tier quoted, as the uplink argument of phron_server: \"1gbps\" (default) or \"10gbps\". uplink_hourly_price is the tier's fee and uplink_10g_available says whether the 10gbps uplink can be had.",
+			},
+			"uplink_hourly_price":  schema.StringAttribute{Computed: true, Description: "The uplink tier's part of hourly_price in the currency attribute: the 10gbps fee, which comes from the price list; \"0\" on 1gbps. 10gbps includes 4 TB of outbound traffic a month, 1gbps 1 TB."},
+			"uplink_10g_available": schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size could be created now on the 10gbps uplink in the Location asked for, whatever uplink says; false when no location is given."},
+			"problems":             schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "Size rules the size breaks, as \"field: reason\"."},
 		},
 	}
 }
@@ -234,6 +248,11 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 	var m serverQuoteModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &m)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	uplink, err := uplinkToProto(m.Uplink.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("Invalid uplink", err.Error())
 		return
 	}
 	tier, err := tierToProto(m.Tier.ValueString())
@@ -252,6 +271,7 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 		SeriesCode:  m.SeriesCode.ValueString(),
 		WorkspaceId: m.WorkspaceID.ValueString(),
 		OwnPrefix:   m.OwnPrefix.ValueBool(),
+		Uplink:      uplink,
 	}
 	if !m.OperatingSystemID.IsNull() {
 		os := m.OperatingSystemID.ValueString()
@@ -269,6 +289,8 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 	m.ScheduledDiskBackupHourlyPrice = types.StringValue(out.GetPrice().GetScheduledDiskBackupHourlyPrice())
 	m.OwnPrefixEligible = types.BoolValue(out.GetOwnPrefixEligible())
 	m.OwnPrefixHourlyPrice = types.StringValue(out.GetPrice().GetOwnPrefixHourlyPrice())
+	m.UplinkHourlyPrice = types.StringValue(out.GetPrice().GetUplinkHourlyPrice())
+	m.Uplink10GAvailable = types.BoolValue(out.GetUplink_10GAvailable())
 	m.Available = types.BoolValue(out.GetAvailable())
 	m.UnavailableReason = types.StringValue(out.GetUnavailableReason())
 	problems := make([]attr.Value, 0, len(out.GetProblems()))

@@ -38,6 +38,7 @@ data "phron_server_quote" "web" {
 - `own_prefix` (Boolean) Quote the Server with its own IPv6 /64 bought (the own_prefix argument of phron_server): hourly_price then includes own_prefix_hourly_price. A size or series that does not offer one is answered in problems.
 - `series_code` (String) The Server series the price and availability are answered for (availability needs location); empty means the standard series, "I-SPR". An error for a code that is not a series in the Location or one that does not allow the tier.
 - `tier` (String) "shared" (default) or "dedicated".
+- `uplink` (String) The uplink tier quoted, as the uplink argument of phron_server: "1gbps" (default) or "10gbps". uplink_hourly_price is the tier's fee and uplink_10g_available says whether the 10gbps uplink can be had.
 - `workspace_id` (String) The Workspace the Server would belong to: prices are in the currency of the Wallet that pays for it. Empty means the Organization's default Workspace.
 
 ### Read-Only
@@ -51,3 +52,5 @@ data "phron_server_quote" "web" {
 - `problems` (List of String) Size rules the size breaks, as "field: reason".
 - `scheduled_disk_backup_hourly_price` (String) The hourly price of scheduled disk backups in the currency attribute.
 - `unavailable_reason` (String) Why not, when available is false.
+- `uplink_10g_available` (Boolean) Whether a Server of this size could be created now on the 10gbps uplink in the Location asked for, whatever uplink says; false when no location is given.
+- `uplink_hourly_price` (String) The uplink tier's part of hourly_price in the currency attribute: the 10gbps fee, which comes from the price list; "0" on 1gbps. 10gbps includes 4 TB of outbound traffic a month, 1gbps 1 TB.

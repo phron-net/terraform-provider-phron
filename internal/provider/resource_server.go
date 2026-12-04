@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -14,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
@@ -55,6 +57,8 @@ type serverModel struct {
 	SSHAddress              types.String `tfsdk:"ssh_address"`
 	SeriesCode              types.String `tfsdk:"series_code"`
 	OwnPrefix               types.Bool   `tfsdk:"own_prefix"`
+	Uplink                  types.String `tfsdk:"uplink"`
+	ScheduledDiskBackups    types.Bool   `tfsdk:"scheduled_disk_backups"`
 }
 
 func (r *serverResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -126,6 +130,22 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Description: "Buy the Server its own IPv6 /64, billed hourly on top of the Server's size (see own_prefix_hourly_price of the phron_server_quote data source), instead of the free /120 block of addresses every Server has otherwise. Only sizes from the Server series' threshold on may buy one (phron_server_quote answers own_prefix_eligible); the API refuses the create or resize otherwise. " +
 					"Changing it later is an in-place update through ResizeServer, and it changes the Server's IPv6 address (ipv6_prefix and ssh_address) and restarts a running Server: the address you had stops working, so update DNS records and firewall rules that name it. " +
 					"A size below the series' threshold has no own /64: with own_prefix false or left out, a resize or series change to such a size removes a bought /64 (the Server then gets a /120 block, again with a new address). With own_prefix = true such a size is refused: the apply fails before anything changes with invalid_argument and the API's sentence (\"An own IPv6 /64 needs at least N Shared vCPUs in the I-SPR series.\"), and the Server keeps its /64 and its size. Set this to false to give the /64 up deliberately.",
+			},
+			"uplink": schema.StringAttribute{
+				Optional: true,
+				Computed: true,
+				Default:  stringdefault.StaticString("1gbps"),
+				Validators: []validator.String{
+					stringvalidator.OneOf("1gbps", "10gbps"),
+				},
+				Description: "The network uplink: \"1gbps\" (default), shared with other Servers and without a fee, or \"10gbps\", shared with other Servers and charged a fee on top of the price. The 10gbps fee comes from the price list (see uplink_hourly_price of the phron_server_quote data source). 1gbps includes 1 TB of outbound traffic a month, 10gbps 4 TB. Changing it later is an in-place update through ChangeServerUplink, and moving to \"10gbps\" may restart the Server once.",
+			},
+			"scheduled_disk_backups": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
+				Description: "Take a scheduled disk backup of the Server each day, billed hourly per GiB of its disk while enrolled (see scheduled_disk_backup_hourly_price of the phron_server_quote data source). " +
+					"A new Server is not enrolled: true turns the backups on after the create, false turns them off, both in place. Copies already taken stay restorable until they expire, seven days after they were taken.",
 			},
 			"tier": schema.StringAttribute{
 				Optional:      true,
@@ -243,6 +263,24 @@ func tierFromProto(t phronv1.ServerTier) string {
 	return "shared"
 }
 
+func uplinkToProto(s string) (phronv1.ServerUplink, error) {
+	switch strings.ToLower(s) {
+	case "", "1gbps":
+		return phronv1.ServerUplink_SERVER_UPLINK_1_GBPS_SHARED, nil
+	case "10gbps":
+		return phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED, nil
+	}
+	return phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED, fmt.Errorf("uplink must be \"1gbps\" or \"10gbps\", got %q", s)
+}
+
+// uplinkFromProto never answers UNSPECIFIED: the API's default is the 1 Gbps uplink.
+func uplinkFromProto(u phronv1.ServerUplink) string {
+	if u == phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED {
+		return "10gbps"
+	}
+	return "1gbps"
+}
+
 func (m *serverModel) size() (*phronv1.ServerSize, error) {
 	tier, err := tierToProto(m.Tier.ValueString())
 	if err != nil {
@@ -274,6 +312,7 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	m.SSHAddress = types.StringValue(s.GetSshAddress())
 	m.WorkspaceID = types.StringValue(s.GetWorkspaceId())
 	m.OwnPrefix = types.BoolValue(s.GetOwnPrefix())
+	m.ScheduledDiskBackups = types.BoolValue(s.GetScheduledDiskBackupsEnrolled())
 	// The series is empty exactly when the processor is not known yet; then
 	// the configured or previous value stays.
 	if sc := s.GetSeriesCode(); sc != "" {
@@ -295,6 +334,7 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 		m.MemoryGiB = types.Int64Value(int64(sz.GetMemoryGib()))
 		m.DiskGiB = types.Int64Value(int64(sz.GetDiskGib()))
 	}
+	m.Uplink = types.StringValue(uplinkFromProto(s.GetUplink()))
 	if keys := s.GetSshKeyIds(); len(keys) > 0 {
 		m.SSHKeyIDs = stringsToSet(keys)
 	}
@@ -336,6 +376,12 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel) error {
 	if err != nil {
 		return err
 	}
+	uplink, err := uplinkToProto(m.Uplink.ValueString())
+	if err != nil {
+		return err
+	}
+	// Taken before applyServer copies the API's answers into the model: a new Server is not enrolled.
+	enrol := m.ScheduledDiskBackups.ValueBool()
 	keys, err := setToStrings(ctx, m.SSHKeyIDs)
 	if err != nil {
 		return err
@@ -362,6 +408,7 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel) error {
 		PrivateNetworkIds:       networks,
 		SeriesCode:              m.SeriesCode.ValueString(),
 		OwnPrefix:               m.OwnPrefix.ValueBool(),
+		Uplink:                  uplink,
 	}
 	var created *phronv1.Server
 	err = retryUnavailable(ctx, func() error {
@@ -381,7 +428,10 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel) error {
 	if final != nil {
 		applyServer(ctx, m, final, false)
 	}
-	return err
+	if err != nil || !enrol {
+		return err
+	}
+	return r.setScheduledDiskBackups(ctx, m, true)
 }
 
 func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -437,13 +487,33 @@ func (r *serverResource) Read(ctx context.Context, req resource.ReadRequest, res
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
-// doUpdate resizes the Server, moves it to another series, or buys or gives up
-// its own /64. Everything else forces a replacement, so the size, the series
-// and own_prefix are the only things that can differ between state and plan. A
-// series change carries the configured size in the same restart, after a quote has checked the series sells it; a changed
-// own_prefix is made by a ResizeServer after it, because ChangeServerSeries
-// does not take it.
+// doUpdate applies the changes that do not replace the Server: the size, the
+// series and own_prefix (doResize), then the uplink tier, then the scheduled
+// disk backups. Everything else forces a replacement, so these are the only
+// things that can differ between state and plan.
 func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior *serverModel) error {
+	// Taken before a step copies what the API reports into the plan.
+	wantUplink := plan.Uplink.ValueString()
+	wantBackups := plan.ScheduledDiskBackups.ValueBool()
+	if err := r.doResize(ctx, plan, prior); err != nil {
+		return err
+	}
+	if wantUplink != prior.Uplink.ValueString() {
+		if err := r.changeUplink(ctx, plan, prior.ID.ValueString(), wantUplink); err != nil {
+			return err
+		}
+	}
+	if wantBackups != prior.ScheduledDiskBackups.ValueBool() {
+		return r.setScheduledDiskBackups(ctx, plan, wantBackups)
+	}
+	return nil
+}
+
+// doResize resizes the Server, moves it to another series, or buys or gives up
+// its own /64. A series change carries the configured size in the same restart,
+// after a quote has checked the series sells it; a changed own_prefix is made by
+// a ResizeServer after it, because ChangeServerSeries does not take it.
+func (r *serverResource) doResize(ctx context.Context, plan *serverModel, prior *serverModel) error {
 	size, err := plan.size()
 	if err != nil {
 		return err
@@ -478,6 +548,10 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 			return err
 		}
 	}
+	// Neither the size nor the /64 changed: an uplink or scheduled disk backups update has nothing to resize.
+	if !prefixChanged && !plan.sizeChangedFrom(prior) {
+		return nil
+	}
 	resize := &phronv1.ResizeServerRequest{ServerId: id, Size: size}
 	// own_prefix = true is always sent explicitly. Absent, the API keeps the
 	// Server's /64 only at a size from the series' threshold on and removes it
@@ -498,6 +572,31 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 			return false
 		}
 		return !s.GetResizing() && (s.GetState() == phronv1.ServerState_SERVER_STATE_RUNNING || s.GetState() == phronv1.ServerState_SERVER_STATE_STOPPED)
+	})
+	if final != nil {
+		applyServer(ctx, plan, final, false)
+	}
+	return err
+}
+
+// changeUplink moves the Server to the uplink tier asked for, in place. Moving
+// to 10gbps may move the Server within its Location and restart it once.
+func (r *serverResource) changeUplink(ctx context.Context, plan *serverModel, id, want string) error {
+	uplink, err := uplinkToProto(want)
+	if err != nil {
+		return err
+	}
+	requestID, err := newRequestID()
+	if err != nil {
+		return err
+	}
+	res, err := r.clients.Server.ChangeServerUplink(ctx, connect.NewRequest(&phronv1.ChangeServerUplinkRequest{ServerId: id, Uplink: uplink, RequestId: requestID}))
+	if err != nil {
+		return err
+	}
+	applyServer(ctx, plan, res.Msg.GetServer(), false)
+	final, err := r.waitServer(ctx, id, "the uplink change to finish", func(s *phronv1.Server) bool {
+		return s.GetUplink() == uplink && !s.GetResizing() && (s.GetState() == phronv1.ServerState_SERVER_STATE_RUNNING || s.GetState() == phronv1.ServerState_SERVER_STATE_STOPPED)
 	})
 	if final != nil {
 		applyServer(ctx, plan, final, false)
@@ -549,6 +648,26 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// setScheduledDiskBackups enrols the Server in scheduled disk backups, or
+// unenrols it, and takes the Server the API answers with.
+func (r *serverResource) setScheduledDiskBackups(ctx context.Context, m *serverModel, enrol bool) error {
+	id := m.ID.ValueString()
+	if enrol {
+		res, err := r.clients.Server.EnrollServerDiskBackups(ctx, connect.NewRequest(&phronv1.EnrollServerDiskBackupsRequest{ServerId: id}))
+		if err != nil {
+			return err
+		}
+		applyServer(ctx, m, res.Msg.GetServer(), false)
+		return nil
+	}
+	res, err := r.clients.Server.UnenrollServerDiskBackups(ctx, connect.NewRequest(&phronv1.UnenrollServerDiskBackupsRequest{ServerId: id}))
+	if err != nil {
+		return err
+	}
+	applyServer(ctx, m, res.Msg.GetServer(), false)
+	return nil
 }
 
 // doDelete deletes the Server and waits until it is gone.

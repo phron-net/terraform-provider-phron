@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0
+
+- `phron_server` takes `uplink`, `"1gbps"` (the default) or `"10gbps"`: the network uplink of the Server. The 10 Gbps uplink is shared with other Servers and has a fee on top of the price, which the price list gives (`uplink_hourly_price` of `phron_server_quote`); it includes 4 TB of outbound traffic a month, the 1 Gbps uplink 1 TB. Changing it on an existing Server is an in-place update, and moving to `10gbps` may restart the Server once.
+- `phron_server` takes `scheduled_disk_backups` (bool, default `false`): a daily disk backup of the Server, billed hourly per GiB of its disk while the Server is enrolled. A new Server is not enrolled; `true` turns the backups on and `false` turns them off, in place. The provider reads the setting back from the API.
+- `phron_server_quote` takes `uplink` (the uplink quoted) and answers `uplink_hourly_price` (the uplink's part of `hourly_price`) and `uplink_10g_available`.
+- Requires `github.com/phron-net/api` v0.23.0.
+
 ## 0.15.1
 
 - Wording only: the `own_prefix` documentation now says what the apply prints (`invalid_argument` with the API's own /64 sentence) and no longer a problem name the error does not carry; the series-change refusal says "the nearest it sells" for the memory and disk it names.
