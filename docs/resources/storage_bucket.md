@@ -32,6 +32,7 @@ resource "phron_storage_bucket" "logs" {
 
 ### Optional
 
+- `dedicated_storage_id` (String) The dedicated storage (phron_dedicated_storage.id) the bucket is in. Unset: shared storage. Changing it replaces the bucket.
 - `limit_bytes` (Number) Optional size limit in bytes, a spend guard. Do not combine with a phron_storage_bucket_limit resource for the same bucket.
 - `location` (String) The Location id of the storage. Required when creating the Workspace's first storage while more than one Location is offered, and when the Workspace has storage in two Locations.
 - `object_lock` (Boolean) Make the bucket Object Lock enabled (Governance mode). It can only be set when the bucket is created; changing it replaces the bucket.
@@ -51,4 +52,6 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 
 ```shell
 terraform import phron_storage_bucket.logs <full bucket name>
+# A bucket in a dedicated storage:
+terraform import phron_storage_bucket.logs <dedicated storage id>/<full bucket name>
 ```

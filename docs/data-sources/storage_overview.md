@@ -23,6 +23,7 @@ data "phron_storage_overview" "this" {
 
 ### Optional
 
+- `dedicated_storage_id` (String) A dedicated storage (phron_dedicated_storage.id) of the Workspace; unset means its shared storage.
 - `location` (String) The Location of the storage, when the Workspace has storage in more than one.
 - `workspace_id` (String) The Workspace; empty means the Organization's default Workspace.
 

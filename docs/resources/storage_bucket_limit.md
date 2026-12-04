@@ -30,6 +30,7 @@ resource "phron_storage_bucket_limit" "logs" {
 
 ### Optional
 
+- `dedicated_storage_id` (String) The dedicated storage (phron_dedicated_storage.id) the bucket is in. Unset: shared storage. Changing it replaces the resource.
 - `location` (String) The Location id of the storage, when the Workspace has storage in more than one.
 - `workspace_id` (String) The Workspace of the bucket. Empty means the Organization's default Workspace.
 
