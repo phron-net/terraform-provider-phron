@@ -31,8 +31,8 @@ func TestServerScheduledDiskBackupsOnUpdate(t *testing.T) {
 	if fake.enrols != 1 || !fake.servers["srv-1"].GetScheduledDiskBackupsEnrolled() || !on.ScheduledDiskBackups.ValueBool() {
 		t.Fatalf("enrol on update: enrols %d, enrolled %v, plan %v", fake.enrols, fake.servers["srv-1"].GetScheduledDiskBackupsEnrolled(), on.ScheduledDiskBackups.ValueBool())
 	}
-	if len(fake.resizes) != 0 || len(fake.uplinkChanges) != 0 {
-		t.Fatalf("enrolling resized the Server or changed its uplink: resizes %d, uplink changes %d", len(fake.resizes), len(fake.uplinkChanges))
+	if len(fake.resizes) != 0 {
+		t.Fatalf("enrolling resized the Server: resizes %d", len(fake.resizes))
 	}
 
 	off := on
@@ -54,8 +54,9 @@ func TestServerScheduledDiskBackupsOnUpdate(t *testing.T) {
 		t.Fatalf("resize, uplink and enrol: %v", err)
 	}
 	got := fake.servers["srv-1"]
-	if len(fake.resizes) != 1 || len(fake.uplinkChanges) != 1 || fake.enrols != 2 {
-		t.Fatalf("combined update: resizes %d, uplink changes %d, enrols %d", len(fake.resizes), len(fake.uplinkChanges), fake.enrols)
+	// The size and the uplink go in one ResizeServer.
+	if len(fake.resizes) != 1 || fake.resizes[0].GetUplink() != phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED || fake.enrols != 2 {
+		t.Fatalf("combined update: resizes %d, enrols %d", len(fake.resizes), fake.enrols)
 	}
 	if !got.GetScheduledDiskBackupsEnrolled() || got.GetUplink() != phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED || got.GetSize().GetVcpus() != 4 || !both.ScheduledDiskBackups.ValueBool() {
 		t.Fatalf("combined update left the Server %+v with plan %v", got, both.ScheduledDiskBackups.ValueBool())

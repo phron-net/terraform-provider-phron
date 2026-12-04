@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `phron_server` changes `uplink` through the API's ResizeServer, in the same call as a size change, because the API no longer has a call for the uplink alone. `"10gbps"` moves the Server to a host with a 10 Gbit link in its series and Location, or leaves it where it is when its host has one; `"1gbps"` leaves it where it is.
+- With no 10 Gbit room, `"10gbps"` is refused as a whole and the API records the wish: the apply fails with "No 10 Gbps room in this Location now", the Server stays on 1 Gbps, `uplink` reads `"10gbps"` and `uplink_pending` is `true`, so the next plan has no change. You are emailed once a host has room; then choose 10 Gbps on the Server's Resize card. This replaces the 0.16.0 note that the 10 Gbps link is added within about 1 business day.
+- A create with `"10gbps"` and no room is still created on `"1gbps"`, with the same wish recorded.
+- An update that fails part way saves the steps that went through in the state, not the configuration.
+- Requires `github.com/phron-net/api` v0.25.0 (`ChangeServerUplink` is removed from the API).
+
 ## 0.16.0
 
 - `phron_server` takes `uplink`, `"1gbps"` (the default) or `"10gbps"`: the network uplink of the Server. The 10 Gbps uplink is shared with other Servers and has a fee on top of the price, which the price list gives (`uplink_hourly_price` of `phron_server_quote`); it includes 4 TB of outbound traffic a month, the 1 Gbps uplink 1 TB. Changing it on an existing Server is an in-place update, and moving to `10gbps` may restart the Server once.

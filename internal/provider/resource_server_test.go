@@ -28,7 +28,7 @@ type fakeServerService struct {
 
 	resizes       []*phronv1.ResizeServerRequest
 	seriesChanges int
-	uplinkChanges []*phronv1.ChangeServerUplinkRequest
+	uplinkNoRoom  bool // refuse a 10 Gbps uplink for want of room, recording the wish, as the API does with no 10 Gbit host free
 	enrols        int
 	unenrols      int
 	// seriesSells, when set, is the size the fake series sells for any quote; seriesCannotSell makes it sell nothing.
@@ -109,8 +109,16 @@ func (f *fakeServerService) ResizeServer(_ context.Context, req *connect.Request
 	if req.Msg.GetOwnPrefix() && below {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("own_prefix: the series offers an own /64 from 4 vCPUs on"))
 	}
+	if req.Msg.GetUplink() == phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED && s.GetUplink() != phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED && f.uplinkNoRoom {
+		// Refused as a whole, and the wish is recorded.
+		s.UplinkRequested = req.Msg.GetUplink()
+		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("no 10 Gbps room in this Location"))
+	}
 	s.Size = req.Msg.GetSize()
 	f.resizes = append(f.resizes, req.Msg)
+	if u := req.Msg.GetUplink(); u != phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED {
+		s.Uplink, s.UplinkRequested = u, phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED
+	}
 	if req.Msg.OwnPrefix == nil && s.OwnPrefix && below {
 		// Absent own_prefix below the threshold removes a bought /64.
 		s.OwnPrefix = false
@@ -169,18 +177,6 @@ func (f *fakeServerService) ChangeServerSeries(_ context.Context, req *connect.R
 	}
 	s.SeriesCode = req.Msg.GetSeriesCode()
 	return connect.NewResponse(&phronv1.ChangeServerSeriesResponse{Server: s}), nil
-}
-
-func (f *fakeServerService) ChangeServerUplink(_ context.Context, req *connect.Request[phronv1.ChangeServerUplinkRequest]) (*connect.Response[phronv1.ChangeServerUplinkResponse], error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.uplinkChanges = append(f.uplinkChanges, req.Msg)
-	s, ok := f.servers[req.Msg.GetServerId()]
-	if !ok {
-		return nil, connect.NewError(connect.CodeNotFound, errFake)
-	}
-	s.Uplink = req.Msg.GetUplink()
-	return connect.NewResponse(&phronv1.ChangeServerUplinkResponse{Server: s}), nil
 }
 
 func (f *fakeServerService) EnrollServerDiskBackups(_ context.Context, req *connect.Request[phronv1.EnrollServerDiskBackupsRequest]) (*connect.Response[phronv1.EnrollServerDiskBackupsResponse], error) {
