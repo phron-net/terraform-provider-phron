@@ -71,6 +71,7 @@ resource "phron_server" "web" {
 - `power` (String) The observed power state, for example "running".
 - `ssh_address` (String) The address to ssh to.
 - `state` (String) The lifecycle state, for example "running" or "stopped".
+- `uplink_pending` (Boolean) True while a 10gbps uplink you asked for is recorded but not installed yet: when no host with a 10 Gbit link has room, the Server runs on 1 Gbps at the 1 Gbps price and the 10 Gbps link is added within about 1 business day. uplink already reads "10gbps" in that time, so the plan stays stable; the API's own uplink field becomes 10 Gbps when the link is installed. False otherwise.
 
 ## Import
 
