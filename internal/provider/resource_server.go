@@ -318,6 +318,8 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	m.WorkspaceID = types.StringValue(s.GetWorkspaceId())
 	m.OwnPrefix = types.BoolValue(s.GetOwnPrefix())
 	m.ScheduledDiskBackups = types.BoolValue(s.GetScheduledDiskBackupsEnrolled())
+	// uplink_pending is computed, so every answer sets it, also the ones that leave uplink as planned.
+	m.UplinkPending = types.BoolValue(s.GetUplinkRequested() != phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED)
 	// The series is empty exactly when the processor is not known yet; then
 	// the configured or previous value stays.
 	if sc := s.GetSeriesCode(); sc != "" {
@@ -342,12 +344,10 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	// A 10 Gbps upgrade the platform has recorded but not applied reads as the tier the configuration asked for, so
 	// the plan and the state agree while the link is installed (about 1 business day); uplink_pending says so.
 	uplink := s.GetUplink()
-	pending := s.GetUplinkRequested() != phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED
-	if pending {
-		uplink = s.GetUplinkRequested()
+	if r := s.GetUplinkRequested(); r != phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED {
+		uplink = r
 	}
 	m.Uplink = types.StringValue(uplinkFromProto(uplink))
-	m.UplinkPending = types.BoolValue(pending)
 	if keys := s.GetSshKeyIds(); len(keys) > 0 {
 		m.SSHKeyIDs = stringsToSet(keys)
 	}
