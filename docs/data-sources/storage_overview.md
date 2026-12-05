@@ -32,6 +32,9 @@ data "phron_storage_overview" "this" {
 - `bucket_count` (Number) Number of buckets.
 - `bucket_name_prefix` (String) The text every bucket name of a shared Cell starts with.
 - `currency` (String) The ISO 4217 currency of month_to_date_cost.
+- `egress_internet_bytes_this_month` (Number) Bytes sent to the internet this calendar month (UTC), as billing counts them: raw bytes, before the free first tier (egress_internet_free_gb) is applied. Until Phron splits the internet from Phron Servers it also counts data sent to Phron Servers. Null when this month's figure could not be read from billing (never read as 0).
+- `egress_internet_free_gb` (Number) The data sent to the internet that each UTC calendar month includes at no charge, in decimal GB (1000 is 1 TB); price_per_tb_egress_internet applies only above it. 0 when the month includes none.
+- `egress_phron_bytes_this_month` (Number) Bytes sent to Phron Servers this calendar month (UTC); not charged. 0 until Phron splits the internet from Phron Servers. Null when this month's figure could not be read from billing.
 - `endpoint_url` (String) The S3 endpoint; empty until the storage exists.
 - `id` (String) The Workspace id the overview describes.
 - `key_count` (Number) Number of Storage Access Keys.
