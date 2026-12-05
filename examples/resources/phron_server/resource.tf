@@ -12,7 +12,7 @@ resource "phron_server" "web" {
   # own_prefix = true # buy an own IPv6 /64 (billed hourly) instead of the free /120 block;
   #                   # changing it later changes the Server's address and restarts it
 
-  # uplink = "10gbps" # a 10 Gbps uplink for a fee on top of the price; with no 10 Gbit room the apply fails and the wish is recorded
+  # uplink = "10gbps" # a 10 Gbps uplink for a fee on top of the price; with no 10 Gbit room the Server runs on 1gbps and the apply warns
   # scheduled_disk_backups = true # a daily disk backup of the disk, billed hourly while enrolled
 
   user_data = <<-EOT

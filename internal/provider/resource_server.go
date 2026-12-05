@@ -2,12 +2,12 @@ package provider
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -59,7 +59,6 @@ type serverModel struct {
 	SeriesCode              types.String `tfsdk:"series_code"`
 	OwnPrefix               types.Bool   `tfsdk:"own_prefix"`
 	Uplink                  types.String `tfsdk:"uplink"`
-	UplinkPending           types.Bool   `tfsdk:"uplink_pending"`
 	ScheduledDiskBackups    types.Bool   `tfsdk:"scheduled_disk_backups"`
 }
 
@@ -140,11 +139,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Validators: []validator.String{
 					stringvalidator.OneOf("1gbps", "10gbps"),
 				},
-				Description: "The network uplink: \"1gbps\" (default), shared with other Servers and without a fee, or \"10gbps\", shared with other Servers and charged a fee on top of the price. The 10gbps fee comes from the price list (see uplink_hourly_price of the phron_server_quote data source). 1gbps includes 1 TB of outbound traffic a month, 10gbps 4 TB. Changing it later is an in-place update through ResizeServer: \"10gbps\" moves the Server to a host with a 10 Gbit link in its series and Location, or leaves it where it is when its host has one, and \"1gbps\" leaves it where it is. When no such host has room, the apply fails and the wish is recorded (see uplink_pending).",
-			},
-			"uplink_pending": schema.BoolAttribute{
-				Computed:    true,
-				Description: "True while a 10gbps uplink you asked for is recorded but not applied: no host with a 10 Gbit link in the Server's series and Location had room, so the Server runs on 1gbps at the 1 Gbps price and is charged nothing for the 10gbps tier. You are emailed once such a host has room; then choose 10 Gbps on the Server's Resize card in the console, which clears this. uplink already reads \"10gbps\" in the meantime, so the plan stays stable. False otherwise.",
+				Description: "The network uplink: \"1gbps\" (default), shared with other Servers and without a fee, or \"10gbps\", shared with other Servers and charged a fee on top of the price. The 10gbps fee comes from the price list (see uplink_hourly_price of the phron_server_quote data source). 1gbps includes 1 TB of outbound traffic a month, 10gbps 4 TB. Changing it later is an in-place update through ResizeServer: \"10gbps\" moves the Server to a host with a 10 Gbit link in its series and Location, or leaves it where it is when its host has one, and \"1gbps\" leaves it where it is. When no 10 Gbit host in the Server's series and Location has room, the Server is created or resized on 1gbps and the apply warns: setting up 10gbps usually takes 1-2 business days, and the Server runs on 1gbps until then. The state keeps \"10gbps\" meanwhile; a refresh reads the tier the Server holds, so the next plan shows the change again and the next apply retries it.",
 			},
 			"scheduled_disk_backups": schema.BoolAttribute{
 				Optional: true,
@@ -319,8 +314,6 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	m.WorkspaceID = types.StringValue(s.GetWorkspaceId())
 	m.OwnPrefix = types.BoolValue(s.GetOwnPrefix())
 	m.ScheduledDiskBackups = types.BoolValue(s.GetScheduledDiskBackupsEnrolled())
-	// uplink_pending is computed, so every answer sets it, also the ones that leave uplink as planned.
-	m.UplinkPending = types.BoolValue(s.GetUplinkRequested() != phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED)
 	// The series is empty exactly when the processor is not known yet; then
 	// the configured or previous value stays.
 	if sc := s.GetSeriesCode(); sc != "" {
@@ -342,13 +335,7 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 		m.MemoryGiB = types.Int64Value(int64(sz.GetMemoryGib()))
 		m.DiskGiB = types.Int64Value(int64(sz.GetDiskGib()))
 	}
-	// A recorded 10 Gbps wish reads as the tier the configuration asked for, so the plan and the state agree until
-	// the customer applies it on the Resize card; uplink_pending says so.
-	uplink := s.GetUplink()
-	if r := s.GetUplinkRequested(); r != phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED {
-		uplink = r
-	}
-	m.Uplink = types.StringValue(uplinkFromProto(uplink))
+	m.Uplink = types.StringValue(uplinkFromProto(s.GetUplink()))
 	if keys := s.GetSshKeyIds(); len(keys) > 0 {
 		m.SSHKeyIDs = stringsToSet(keys)
 	}
@@ -385,7 +372,7 @@ func serverReady(s *phronv1.Server) bool {
 // doCreate creates the Server and waits until it runs. The model gets its id
 // as soon as the API accepted the request, so a failed wait still leaves the
 // Server in state (tainted) and the next apply replaces it.
-func (r *serverResource) doCreate(ctx context.Context, m *serverModel) error {
+func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *diag.Diagnostics) error {
 	size, err := m.size()
 	if err != nil {
 		return err
@@ -442,8 +429,12 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel) error {
 	if final != nil {
 		applyServer(ctx, m, final, false)
 	}
-	if err != nil || !enrol {
+	if err != nil {
 		return err
+	}
+	warnUplinkNotSetUp(diags, m.Uplink.ValueString(), final)
+	if !enrol {
+		return nil
 	}
 	return r.setScheduledDiskBackups(ctx, m, true)
 }
@@ -456,7 +447,7 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 	}
 	// Unknown computed values must not reach state if the create fails early.
 	m.ID, m.State, m.Power = types.StringUnknown(), types.StringUnknown(), types.StringUnknown()
-	err := r.doCreate(ctx, &m)
+	err := r.doCreate(ctx, &m, &resp.Diagnostics)
 	if err != nil {
 		addErr(&resp.Diagnostics, "Creating the Server failed", err)
 	}
@@ -505,11 +496,11 @@ func (r *serverResource) Read(ctx context.Context, req resource.ReadRequest, res
 // series, own_prefix and the uplink tier (doResize), then the scheduled disk
 // backups. Everything else forces a replacement, so these are the only things
 // that can differ between state and plan.
-func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior *serverModel) error {
+func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior *serverModel, diags *diag.Diagnostics) error {
 	// Taken before a step copies what the API reports into the plan.
 	wantUplink := plan.Uplink.ValueString()
 	wantBackups := plan.ScheduledDiskBackups.ValueBool()
-	if err := r.doResize(ctx, plan, prior, wantUplink); err != nil {
+	if err := r.doResize(ctx, plan, prior, wantUplink, diags); err != nil {
 		return err
 	}
 	if wantBackups != prior.ScheduledDiskBackups.ValueBool() {
@@ -523,7 +514,7 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 // after a quote has checked the series sells it. A changed own_prefix or uplink
 // tier (wantUplink) is sent in a ResizeServer after it, because ChangeServerSeries
 // takes neither; a resize that only changes the uplink keeps the Server's size.
-func (r *serverResource) doResize(ctx context.Context, plan *serverModel, prior *serverModel, wantUplink string) error {
+func (r *serverResource) doResize(ctx context.Context, plan *serverModel, prior *serverModel, wantUplink string, diags *diag.Diagnostics) error {
 	size, err := plan.size()
 	if err != nil {
 		return err
@@ -583,9 +574,6 @@ func (r *serverResource) doResize(ctx context.Context, plan *serverModel, prior 
 	}
 	res, err := r.clients.Server.ResizeServer(ctx, connect.NewRequest(resize))
 	if err != nil {
-		if uplinkChanged && connect.CodeOf(err) == connect.CodeResourceExhausted {
-			return r.refusedUplink(ctx, plan, id, err)
-		}
 		return err
 	}
 	applyServer(ctx, plan, res.Msg.GetServer(), false)
@@ -593,45 +581,29 @@ func (r *serverResource) doResize(ctx context.Context, plan *serverModel, prior 
 		if prefixChanged && (s.GetOwnPrefix() != wantPrefix || s.GetIpv6Prefix() == "") {
 			return false
 		}
-		if uplinkChanged && s.GetUplink() != uplink && s.GetUplinkRequested() != uplink {
-			return false
-		}
 		return !s.GetResizing() && (s.GetState() == phronv1.ServerState_SERVER_STATE_RUNNING || s.GetState() == phronv1.ServerState_SERVER_STATE_STOPPED)
 	})
 	if final != nil {
 		applyServer(ctx, plan, final, false)
 	}
+	if err == nil && uplinkChanged {
+		warnUplinkNotSetUp(diags, wantUplink, final)
+	}
 	return err
 }
 
-// uplinkNoRoomError is a 10gbps uplink the API refused for want of room and
-// recorded as a wish: the refused resize is not applied, and the Server stays on
-// 1 Gbps until a host with a 10 Gbit link has room.
-type uplinkNoRoomError struct{ api error }
-
-func (e *uplinkNoRoomError) Error() string {
-	return "The API refused the resize for want of 10 Gbps room in this Location and recorded the 10gbps wish " +
-		"(uplink_pending = true), so the Server stays on the 1gbps uplink and nothing in the resize was applied. " +
-		"You are emailed once a host with a 10 Gbit link in the Server's series and Location has room; then choose 10 Gbps " +
-		"on the Server's Resize card. The state already reads uplink = \"10gbps\", so the configuration needs no change. " +
-		"The API said: " + describe(e.api)
-}
-
-// refusedUplink reads the Server back after a ResizeServer the API refused with
-// RESOURCE_EXHAUSTED, so the plan holds what the API has. When the API recorded
-// the 10gbps wish, the error is an uplinkNoRoomError; any other refusal is
-// returned as it was.
-func (r *serverResource) refusedUplink(ctx context.Context, plan *serverModel, id string, refusal error) error {
-	res, err := r.clients.Server.GetServer(ctx, connect.NewRequest(&phronv1.GetServerRequest{ServerId: id}))
-	if err != nil {
-		return refusal
+// warnUplinkNotSetUp warns when the Server does not hold the 10gbps uplink the configuration asked for. With no
+// 10 Gbit room in its series and Location the API creates or resizes the Server on 1gbps and sets the link up
+// later. The state keeps the configured value, so the plan stays stable; a refresh reads the tier the Server
+// holds, so the next plan shows the change again and the next apply retries it.
+func warnUplinkNotSetUp(diags *diag.Diagnostics, want string, s *phronv1.Server) {
+	if want != "10gbps" || s == nil || s.GetUplink() == phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED {
+		return
 	}
-	s := res.Msg.GetServer()
-	applyServer(ctx, plan, s, true)
-	if s.GetUplinkRequested() != phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED {
-		return refusal
-	}
-	return &uplinkNoRoomError{api: refusal}
+	diags.AddWarning("10 Gbps not set up yet",
+		"No host with a 10 Gbit link in the Server's series and Location has room, so the Server runs on 1gbps. "+
+			"Setting up 10 Gbps for this Server usually takes 1-2 business days; it runs on 1gbps until then. "+
+			"Run terraform apply again after that.")
 }
 
 // checkSeriesChange quotes the series change to target at the configured size and fails, before anything
@@ -673,15 +645,10 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 		return
 	}
 	plan.ID = prior.ID
-	if err := r.doUpdate(ctx, &plan, &prior); err != nil {
-		var noRoom *uplinkNoRoomError
-		if errors.As(err, &noRoom) {
-			resp.Diagnostics.AddError("No 10 Gbps room in this Location now", noRoom.Error())
-		} else {
-			addErr(&resp.Diagnostics, "Updating the Server failed", err)
-		}
-		// The plan holds what the API reports for the steps that went through (and for a refused uplink, the
-		// Server as it is), so the state keeps those and not the configuration.
+	if err := r.doUpdate(ctx, &plan, &prior, &resp.Diagnostics); err != nil {
+		addErr(&resp.Diagnostics, "Updating the Server failed", err)
+		// The plan holds what the API reports for the steps that went through, so the state keeps those and not
+		// the configuration.
 		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 		return
 	}

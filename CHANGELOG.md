@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `phron_server` no longer has `uplink_pending`: the API no longer records a 10 Gbps wish, so there is nothing to read. Remove any reference to it.
+- With no 10 Gbit room, `uplink = "10gbps"` no longer fails the apply. A create or a resize that asks for it is applied on `"1gbps"` (the rest of the create or resize still applies), `uplink` keeps `"10gbps"` in the state, and the apply warns: setting up 10 Gbps usually takes 1-2 business days and the Server runs on 1 Gbps until then. Run `terraform apply` again after that. A refresh reads the tier the Server really holds, so the next plan shows the change again and the next apply retries the resize.
+- A resize refused with RESOURCE_EXHAUSTED (the room went between the check and the resize) is still an error.
+- Requires `github.com/phron-net/api` v0.27.0 (the API removed the 10 Gbps wish fields of `Server`).
+
 ## 0.17.0
 
 - `phron_server` changes `uplink` through the API's ResizeServer, in the same call as a size change, because the API no longer has a call for the uplink alone. `"10gbps"` moves the Server to a host with a 10 Gbit link in its series and Location, or leaves it where it is when its host has one; `"1gbps"` leaves it where it is.

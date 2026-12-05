@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
@@ -28,13 +29,23 @@ type fakeServerService struct {
 
 	resizes       []*phronv1.ResizeServerRequest
 	seriesChanges int
-	uplinkNoRoom  bool // refuse a 10 Gbps uplink for want of room, recording the wish, as the API does with no 10 Gbit host free
-	enrols        int
-	unenrols      int
+	uplinkNoRoom  bool // no 10 Gbit host has room: a 10 Gbps uplink is set to 1 Gbps, and the rest of the request is applied, as the API does
+	// resizeExhausted answers a resize to 10 Gbps with RESOURCE_EXHAUSTED: the room went between the check and the resize.
+	resizeExhausted bool
+	enrols          int
+	unenrols        int
 	// seriesSells, when set, is the size the fake series sells for any quote; seriesCannotSell makes it sell nothing.
 	seriesSells      *phronv1.ServerSize
 	seriesCannotSell string
 	lastSeriesSize   *phronv1.ServerSize
+}
+
+// createdUplink is the tier a fake create answers: with no 10 Gbit room the Server is created on 1 Gbps.
+func createdUplink(asked phronv1.ServerUplink, noRoom bool) phronv1.ServerUplink {
+	if asked == phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED && noRoom {
+		return phronv1.ServerUplink_SERVER_UPLINK_1_GBPS_SHARED
+	}
+	return asked
 }
 
 func newFakeServerService() *fakeServerService {
@@ -62,7 +73,7 @@ func (f *fakeServerService) CreateServer(_ context.Context, req *connect.Request
 		SshKeyIds:       m.GetSshKeyIds(),
 		Size:            m.GetSize(),
 		Location:        m.GetLocation(),
-		Uplink:          m.GetUplink(),
+		Uplink:          createdUplink(m.GetUplink(), f.uplinkNoRoom),
 		WorkspaceId:     "ws-default",
 		Ipv6Prefix:      "2001:db8:1::/64",
 		SshAddress:      "2001:db8:1::1",
@@ -109,15 +120,14 @@ func (f *fakeServerService) ResizeServer(_ context.Context, req *connect.Request
 	if req.Msg.GetOwnPrefix() && below {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("own_prefix: the series offers an own /64 from 4 vCPUs on"))
 	}
-	if req.Msg.GetUplink() == phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED && s.GetUplink() != phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED && f.uplinkNoRoom {
-		// Refused as a whole, and the wish is recorded.
-		s.UplinkRequested = req.Msg.GetUplink()
+	wants10G := req.Msg.GetUplink() == phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED
+	if wants10G && f.resizeExhausted {
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("no 10 Gbps room in this Location"))
 	}
 	s.Size = req.Msg.GetSize()
 	f.resizes = append(f.resizes, req.Msg)
-	if u := req.Msg.GetUplink(); u != phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED {
-		s.Uplink, s.UplinkRequested = u, phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED
+	if u := req.Msg.GetUplink(); u != phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED && !(wants10G && f.uplinkNoRoom) {
+		s.Uplink = u
 	}
 	if req.Msg.OwnPrefix == nil && s.OwnPrefix && below {
 		// Absent own_prefix below the threshold removes a bought /64.
@@ -247,7 +257,7 @@ func TestServerCreateWithTenGbpsUplinkAndScheduledDiskBackups(t *testing.T) {
 	m := testServerModel()
 	m.Uplink = types.StringValue("10gbps")
 	m.ScheduledDiskBackups = types.BoolValue(true)
-	if err := r.doCreate(ctx, m); err != nil {
+	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if got := fake.lastCreate.GetUplink(); got != phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED {
@@ -276,7 +286,7 @@ func TestServerLifecycle(t *testing.T) {
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
 
 	m := testServerModel()
-	if err := r.doCreate(ctx, m); err != nil {
+	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if m.ID.ValueString() != "srv-1" || m.State.ValueString() != "running" {
@@ -305,7 +315,7 @@ func TestServerLifecycle(t *testing.T) {
 	// Resize in place.
 	plan := *m
 	plan.VCPUs, plan.DiskGiB = types.Int64Value(4), types.Int64Value(80)
-	if err := r.doUpdate(ctx, &plan, m); err != nil {
+	if err := r.doUpdate(ctx, &plan, m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	if got := fake.servers["srv-1"].GetSize(); got.GetVcpus() != 4 || got.GetDiskGib() != 80 {
@@ -316,7 +326,7 @@ func TestServerLifecycle(t *testing.T) {
 	// comes back from the API.
 	buy := plan
 	buy.OwnPrefix = types.BoolValue(true)
-	if err := r.doUpdate(ctx, &buy, &plan); err != nil {
+	if err := r.doUpdate(ctx, &buy, &plan, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("buy own /64: %v", err)
 	}
 	if !buy.OwnPrefix.ValueBool() || buy.IPv6Prefix.ValueString() != "2001:db8:2::/64" || buy.SSHAddress.ValueString() != "2001:db8:2::10" {
@@ -345,7 +355,7 @@ func TestServerCreateRetryIsIdempotent(t *testing.T) {
 	fake.failCreates = 2
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
 	m := testServerModel()
-	if err := r.doCreate(context.Background(), m); err != nil {
+	if err := r.doCreate(context.Background(), m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if fake.creates != 1 {
@@ -358,7 +368,7 @@ func TestServerCreateFailedBuild(t *testing.T) {
 	fake.failBuild = true
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
 	m := testServerModel()
-	err := r.doCreate(context.Background(), m)
+	err := r.doCreate(context.Background(), m, &diag.Diagnostics{})
 	if err == nil {
 		t.Fatal("want an error for a FAILED server")
 	}
@@ -397,18 +407,18 @@ func TestServerShrinkBelowThresholdWithOwnPrefixIsRefused(t *testing.T) {
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
 	m := testServerModel()
 	m.VCPUs = types.Int64Value(8)
-	if err := r.doCreate(ctx, m); err != nil {
+	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	owned := *m
 	owned.OwnPrefix = types.BoolValue(true)
-	if err := r.doUpdate(ctx, &owned, m); err != nil {
+	if err := r.doUpdate(ctx, &owned, m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("buy own /64: %v", err)
 	}
 
 	shrink := owned
 	shrink.VCPUs = types.Int64Value(2)
-	err := r.doUpdate(ctx, &shrink, &owned)
+	err := r.doUpdate(ctx, &shrink, &owned, &diag.Diagnostics{})
 	if err == nil {
 		t.Fatal("shrinking below the threshold with own_prefix = true must fail")
 	}
@@ -426,7 +436,7 @@ func TestServerShrinkBelowThresholdWithOwnPrefixIsRefused(t *testing.T) {
 	// own_prefix = false is the deliberate give-up: the resize is accepted and the /64 goes.
 	giveUp := shrink
 	giveUp.OwnPrefix = types.BoolValue(false)
-	if err := r.doUpdate(ctx, &giveUp, &owned); err != nil {
+	if err := r.doUpdate(ctx, &giveUp, &owned, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("give up: %v", err)
 	}
 	if fake.servers["srv-1"].GetOwnPrefix() {
@@ -440,7 +450,7 @@ func TestServerSeriesChangeBelowThresholdWithOwnPrefixIsRefused(t *testing.T) {
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
 	m := testServerModel()
 	m.VCPUs = types.Int64Value(8)
-	if err := r.doCreate(ctx, m); err != nil {
+	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	fake.servers["srv-1"].OwnPrefix = true
@@ -449,7 +459,7 @@ func TestServerSeriesChangeBelowThresholdWithOwnPrefixIsRefused(t *testing.T) {
 	plan := *m
 	plan.SeriesCode = types.StringValue("A-RPH")
 	plan.VCPUs = types.Int64Value(2)
-	err := r.doUpdate(ctx, &plan, m)
+	err := r.doUpdate(ctx, &plan, m, &diag.Diagnostics{})
 	if err == nil || !strings.Contains(describe(err), "own_prefix") {
 		t.Fatalf("want the own_prefix refusal, got %v", err)
 	}
@@ -463,14 +473,14 @@ func TestServerSeriesChangeSendsTheConfiguredSizeAndRefusesAnotherSellingSize(t 
 	fake := newFakeServerService()
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
 	m := testServerModel()
-	if err := r.doCreate(ctx, m); err != nil {
+	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	// The series sells the vCPUs with more memory and disk than configured: refused with the figures, nothing moved.
 	fake.seriesSells = &phronv1.ServerSize{Tier: fake.servers["srv-1"].GetSize().GetTier(), Vcpus: int32(m.VCPUs.ValueInt64()), MemoryGib: 44, DiskGib: 163}
 	plan := *m
 	plan.SeriesCode = types.StringValue("A-RPH")
-	err := r.doUpdate(ctx, &plan, m)
+	err := r.doUpdate(ctx, &plan, m, &diag.Diagnostics{})
 	if err == nil || !strings.Contains(describe(err), "memory_gib = 44 and disk_gib = 163") {
 		t.Fatalf("want the figures the series sells, got %v", err)
 	}
@@ -480,13 +490,13 @@ func TestServerSeriesChangeSendsTheConfiguredSizeAndRefusesAnotherSellingSize(t 
 	// A series that cannot sell the Server says why.
 	fake.seriesSells = nil
 	fake.seriesCannotSell = "This series sells at most 30 Shared vCPUs, and this Server has more."
-	err = r.doUpdate(ctx, &plan, m)
+	err = r.doUpdate(ctx, &plan, m, &diag.Diagnostics{})
 	if err == nil || !strings.Contains(describe(err), "sells at most 30 Shared vCPUs") || fake.seriesChanges != 0 {
 		t.Fatalf("want the series' own reason, got %v (changes %d)", err, fake.seriesChanges)
 	}
 	// A configuration set to what the series sells goes ahead, and the request carries that size.
 	fake.seriesCannotSell = ""
-	if err := r.doUpdate(ctx, &plan, m); err != nil {
+	if err := r.doUpdate(ctx, &plan, m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("series change: %v", err)
 	}
 	if fake.seriesChanges != 1 || fake.lastSeriesSize == nil || fake.lastSeriesSize.GetVcpus() != int32(m.VCPUs.ValueInt64()) {

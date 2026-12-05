@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
@@ -16,7 +17,7 @@ func TestServerScheduledDiskBackupsOnUpdate(t *testing.T) {
 	fake := newFakeServerService()
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
 	m := testServerModel()
-	if err := r.doCreate(ctx, m); err != nil {
+	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if fake.enrols != 0 || fake.servers["srv-1"].GetScheduledDiskBackupsEnrolled() {
@@ -25,7 +26,7 @@ func TestServerScheduledDiskBackupsOnUpdate(t *testing.T) {
 
 	on := *m
 	on.ScheduledDiskBackups = types.BoolValue(true)
-	if err := r.doUpdate(ctx, &on, m); err != nil {
+	if err := r.doUpdate(ctx, &on, m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("enrol: %v", err)
 	}
 	if fake.enrols != 1 || !fake.servers["srv-1"].GetScheduledDiskBackupsEnrolled() || !on.ScheduledDiskBackups.ValueBool() {
@@ -37,7 +38,7 @@ func TestServerScheduledDiskBackupsOnUpdate(t *testing.T) {
 
 	off := on
 	off.ScheduledDiskBackups = types.BoolValue(false)
-	if err := r.doUpdate(ctx, &off, &on); err != nil {
+	if err := r.doUpdate(ctx, &off, &on, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("unenrol: %v", err)
 	}
 	if fake.unenrols != 1 || fake.servers["srv-1"].GetScheduledDiskBackupsEnrolled() || off.ScheduledDiskBackups.ValueBool() {
@@ -50,7 +51,7 @@ func TestServerScheduledDiskBackupsOnUpdate(t *testing.T) {
 	both.VCPUs = types.Int64Value(4)
 	both.Uplink = types.StringValue("10gbps")
 	both.ScheduledDiskBackups = types.BoolValue(true)
-	if err := r.doUpdate(ctx, &both, &off); err != nil {
+	if err := r.doUpdate(ctx, &both, &off, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("resize, uplink and enrol: %v", err)
 	}
 	got := fake.servers["srv-1"]
