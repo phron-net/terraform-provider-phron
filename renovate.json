@@ -1,0 +1,17 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>zonhoren/renovate-config"],
+  "postUpdateOptions": ["gomodTidy"],
+  "packageRules": [
+    {
+      "description": "The API module is ours and is tagged automatically on every change to the API: take each tag at once, on its own, and merge it when the checks pass. A release of this provider stays a deliberate tag (CHANGELOG).",
+      "matchDatasources": ["go"],
+      "matchPackageNames": ["github.com/phron-net/api"],
+      "groupName": null,
+      "schedule": ["at any time"],
+      "minimumReleaseAge": null,
+      "automerge": true,
+      "automergeType": "branch"
+    }
+  ]
+}
