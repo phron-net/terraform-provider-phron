@@ -51,7 +51,7 @@ func (r *dedicatedStorageResource) Metadata(_ context.Context, req resource.Meta
 func (r *dedicatedStorageResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	keep := []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
 	resp.Schema = schema.Schema{
-		Description: "Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It has a monthly fee, billed by the hour from the first whole hour it is active, and includes some stored bytes (see phron_dedicated_storage_quote). An Organization may have a limited number (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good.",
+		Description: "Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It has a monthly fee, billed by the hour from the first whole hour it is active, and includes some stored bytes (see phron_dedicated_storage_quote). An Organization may have a limited number (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good; the destroy waits until the storage is gone, since its name stays taken until then.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -257,7 +257,23 @@ func (r *dedicatedStorageResource) Delete(ctx context.Context, req resource.Dele
 		WorkspaceId:     m.WorkspaceID.ValueString(),
 		DedicatedHiveId: m.ID.ValueString(),
 	}))
-	if err != nil && !isNotFound(err) {
+	if isNotFound(err) {
+		return
+	}
+	if err != nil {
+		addErr(&resp.Diagnostics, "Deleting the dedicated storage failed", err)
+		return
+	}
+	// The storage keeps its name until the delete has finished, so wait for it to be gone: a destroy followed by a
+	// create of the same name would otherwise be refused as a duplicate.
+	err = pollUntil(ctx, "the dedicated storage to be deleted", storageTimeout, func(ctx context.Context) (bool, error) {
+		h, err := findHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.ID.ValueString())
+		if err != nil {
+			return false, err
+		}
+		return h == nil, nil
+	})
+	if err != nil {
 		addErr(&resp.Diagnostics, "Deleting the dedicated storage failed", err)
 	}
 }
