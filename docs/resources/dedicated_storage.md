@@ -3,18 +3,27 @@
 page_title: "phron_dedicated_storage Resource - phron"
 subcategory: ""
 description: |-
-  Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It has a monthly fee, billed by the hour from the first whole hour it is active, and includes some stored bytes (see phron_dedicated_storage_quote). An Organization may have a limited number (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good; the destroy waits until the storage is gone, since its name stays taken until then.
+  Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It is bought in blocks: the create buys block_count blocks of the block you name (the blocks on offer are listed by data.phron_dedicated_storage_availability), and phron_dedicated_storage_blocks buys more later. The storage never grows by itself. It has a monthly fee, billed by the hour from the first whole hour it is active, which includes no storage; the usable bytes of the blocks bought (reserved_bytes) are billed at the storage rate (see phron_dedicated_storage_quote) whether they are filled or not. An Organization may have a limited number of dedicated storages (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good; the destroy waits until the storage is gone, since its name stays taken until then.
 ---
 
 # phron_dedicated_storage (Resource)
 
-Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It has a monthly fee, billed by the hour from the first whole hour it is active, and includes some stored bytes (see phron_dedicated_storage_quote). An Organization may have a limited number (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good; the destroy waits until the storage is gone, since its name stays taken until then.
+Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It is bought in blocks: the create buys block_count blocks of the block you name (the blocks on offer are listed by data.phron_dedicated_storage_availability), and phron_dedicated_storage_blocks buys more later. The storage never grows by itself. It has a monthly fee, billed by the hour from the first whole hour it is active, which includes no storage; the usable bytes of the blocks bought (reserved_bytes) are billed at the storage rate (see phron_dedicated_storage_quote) whether they are filled or not. An Organization may have a limited number of dedicated storages (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good; the destroy waits until the storage is gone, since its name stays taken until then.
 
 ## Example Usage
 
 ```terraform
 data "phron_dedicated_storage_quote" "fsn1" {
   location = "fsn1"
+}
+
+data "phron_dedicated_storage_availability" "fsn1" {
+  location = "fsn1"
+}
+
+locals {
+  # The blocks come largest first: buy the smallest.
+  block = reverse(data.phron_dedicated_storage_availability.fsn1.blocks)[0]
 }
 
 resource "phron_dedicated_storage" "archive" {
@@ -24,6 +33,11 @@ resource "phron_dedicated_storage" "archive" {
   # The price you accept. The create fails if the price in force differs.
   accepted_monthly_fee = data.phron_dedicated_storage_quote.fsn1.monthly_fee
   accepted_currency    = data.phron_dedicated_storage_quote.fsn1.currency
+
+  # The block to buy first and how many of it. The usable bytes of the blocks
+  # are reserved and billed whether they are filled or not.
+  block       = local.block.key
+  block_count = 1
 }
 
 resource "phron_storage_bucket" "backups" {
@@ -45,21 +59,25 @@ resource "phron_storage_key" "backup_writer" {
 ### Required
 
 - `accepted_currency` (String) The currency of accepted_monthly_fee, as the quote answers it (for example "EUR"). Read only at creation, like accepted_monthly_fee.
-- `accepted_monthly_fee` (String) The monthly fee you accept, exactly as data.phron_dedicated_storage_quote answers it (for example "199.00"). The create fails when the price in force differs, so a price change is never accepted silently. Read only at creation: a later change updates the state and nothing else.
+- `accepted_monthly_fee` (String) The monthly fee you accept, exactly as data.phron_dedicated_storage_quote answers it (for example "10.00"). The create fails when the price in force differs, so a price change is never accepted silently. Read only at creation: a later change updates the state and nothing else.
+- `block` (String) The block to buy first: its key, as data.phron_dedicated_storage_availability lists it for the Location (`blocks[*].key`). A block is a size of dedicated storage; its usable bytes are reserved from the first whole hour the storage is active and billed whether they are filled or not. A key stays valid only until the Location's capacity changes. Read only at creation, like accepted_monthly_fee: a later change updates the state and nothing else, so it neither buys a block nor replaces the storage (and its data); buy more space with phron_dedicated_storage_blocks.
 - `location` (String) The Location id it lives in (data.phron_locations). Changing it replaces the storage.
 - `name` (String) A name for it, 1 to 63 letters, digits, spaces, `-`, `_` and `.`, unique among the Workspace's dedicated storages. Changing it replaces the storage.
 
 ### Optional
 
+- `block_count` (Number) How many blocks of block to buy with the create (default 1). All or nothing: every block is bought or the create fails. Read only at creation, like block.
 - `workspace_id` (String) The Workspace it belongs to. Empty means the Organization's default Workspace. Changing it replaces the storage.
 
 ### Read-Only
 
+- `blocks` (Number) How many blocks have been bought for this storage, in all.
 - `created_at` (String) When it was created, RFC 3339.
 - `endpoint_url` (String) The S3 endpoint of this storage (path-style).
 - `id` (String) The dedicated storage's id.
 - `region` (String) The S3 signing region of the Location, for example "eu-fsn-1".
 - `request_id` (String) The idempotency key the provider sent with the create, so a retried create cannot make a second storage.
+- `reserved_bytes` (Number) The usable bytes of all the blocks bought for this storage together: the create's blocks and every phron_dedicated_storage_blocks purchase. Billed at the storage rate whether they are filled or not.
 - `state` (String) The storage state, for example "active" or "writes_blocked".
 
 ## Import

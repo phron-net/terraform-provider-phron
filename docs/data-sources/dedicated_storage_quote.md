@@ -3,12 +3,12 @@
 page_title: "phron_dedicated_storage_quote Data Source - phron"
 subcategory: ""
 description: |-
-  What dedicated Object Storage in a Location costs and includes, whether it can be created there now, and how many of the Organization's allowed dedicated storages are in use. Pass monthly_fee and currency to phron_dedicated_storage as accepted_monthly_fee and accepted_currency.
+  What dedicated Object Storage in a Location costs, whether a block of it can be bought there now, and how many of the Organization's allowed dedicated storages are in use. The monthly fee includes no storage: the space is bought in blocks (see phron_dedicated_storage_availability) and billed at price_per_gb_hour on the reserved bytes. Pass monthly_fee and currency to phron_dedicated_storage as accepted_monthly_fee and accepted_currency.
 ---
 
 # phron_dedicated_storage_quote (Data Source)
 
-What dedicated Object Storage in a Location costs and includes, whether it can be created there now, and how many of the Organization's allowed dedicated storages are in use. Pass monthly_fee and currency to phron_dedicated_storage as accepted_monthly_fee and accepted_currency.
+What dedicated Object Storage in a Location costs, whether a block of it can be bought there now, and how many of the Organization's allowed dedicated storages are in use. The monthly fee includes no storage: the space is bought in blocks (see phron_dedicated_storage_availability) and billed at price_per_gb_hour on the reserved bytes. Pass monthly_fee and currency to phron_dedicated_storage as accepted_monthly_fee and accepted_currency.
 
 ## Example Usage
 
@@ -31,12 +31,12 @@ data "phron_dedicated_storage_quote" "fsn1" {
 
 ### Read-Only
 
-- `available` (Boolean) Whether dedicated storage can be created in the Location now.
+- `available` (Boolean) Whether a block of dedicated storage can be bought in the Location now.
 - `currency` (String) The ISO 4217 code every amount here is in.
 - `hourly_fee` (String) The fee per hour.
 - `in_use` (Number) How many it has, in every Workspace.
-- `included_bytes` (Number) The stored bytes each calendar month includes at no charge.
+- `included_bytes` (Number) The stored bytes each calendar month includes at no charge; 0 when the price includes none.
 - `limit` (Number) How many dedicated storages the Organization may have.
-- `monthly_fee` (String) The fee per month of 730 hours, with two decimals, for example "199.00". Billed by the hour (hourly_fee). Empty while no price in this currency is in force.
-- `price_per_gb_hour` (String) The price per GB (1,000,000,000 bytes) per hour for stored bytes above included_bytes, to two significant figures. Requests and data transfer cost what they cost on shared storage.
+- `monthly_fee` (String) The fee per month of 730 hours, with two decimals, for example "10.00". Billed by the hour (hourly_fee). It includes no storage: the space is paid for by the reserved bytes (price_per_gb_hour). Empty while no price in this currency is in force.
+- `price_per_gb_hour` (String) The price per GB (1,000,000,000 bytes) per hour for the reserved bytes of a dedicated storage (the usable bytes of the blocks it has bought), whether they are filled or not, to two significant figures. Requests and data transfer cost what they cost on shared storage.
 - `unavailable_reason` (String) Why not, when available is false.
