@@ -2,7 +2,9 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    # renovate/**: Renovate merges a branch it made (automergeType branch) only once
+    # checks have passed on it, so its branches need this run.
+    branches: [main, "renovate/**"]
   pull_request:
 
 permissions:
