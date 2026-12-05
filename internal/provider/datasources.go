@@ -325,6 +325,9 @@ type storageOverviewModel struct {
 	KeyCount           types.Int64     `tfsdk:"key_count"`
 	MonthToDateCost    types.String    `tfsdk:"month_to_date_cost"`
 	Currency           types.String    `tfsdk:"currency"`
+	EgressInternet     types.Int64     `tfsdk:"egress_internet_bytes_this_month"`
+	EgressPhron        types.Int64     `tfsdk:"egress_phron_bytes_this_month"`
+	EgressFreeGB       types.Int64     `tfsdk:"egress_internet_free_gb"`
 	PricePerGBMonthUSD types.String    `tfsdk:"price_per_gb_month_usd"`
 	PricePerGBHour     types.String    `tfsdk:"price_per_gb_hour"`
 	WriteRequestsPrice types.String    `tfsdk:"price_per_million_write_requests"`
@@ -356,6 +359,9 @@ func (d *storageOverviewDataSource) Schema(_ context.Context, _ datasource.Schem
 			"key_count":                        schema.Int64Attribute{Computed: true, Description: "Number of Storage Access Keys."},
 			"month_to_date_cost":               schema.StringAttribute{Computed: true, Description: "Storage charges so far this calendar month, in the currency below."},
 			"currency":                         schema.StringAttribute{Computed: true, Description: "The ISO 4217 currency of month_to_date_cost."},
+			"egress_internet_bytes_this_month": schema.Int64Attribute{Computed: true, Description: "Bytes sent to the internet this calendar month (UTC), as billing counts them: raw bytes, before the free first tier (egress_internet_free_gb) is applied. Until Phron splits the internet from Phron Servers it also counts data sent to Phron Servers. Null when this month's figure could not be read from billing (never read as 0)."},
+			"egress_phron_bytes_this_month":    schema.Int64Attribute{Computed: true, Description: "Bytes sent to Phron Servers this calendar month (UTC); not charged. 0 until Phron splits the internet from Phron Servers. Null when this month's figure could not be read from billing."},
+			"egress_internet_free_gb":          schema.Int64Attribute{Computed: true, Description: "The data sent to the internet that each UTC calendar month includes at no charge, in decimal GB (1000 is 1 TB); price_per_tb_egress_internet applies only above it. 0 when the month includes none."},
 			"price_per_gb_month_usd":           schema.StringAttribute{Computed: true, Description: "The price per GB-month in the pricing_currency (the _usd name is historical); empty while the Prices in that currency are not available. Kept for existing configurations; use price_per_gb_hour."},
 			"price_per_gb_hour":                schema.StringAttribute{Computed: true, Description: "The price per GB (1,000,000,000 bytes) per hour in the pricing_currency, to two significant figures; empty while the Prices in that currency are not available."},
 			"price_per_million_write_requests": schema.StringAttribute{Computed: true, Description: "The price per million write requests in the pricing_currency."},
@@ -402,6 +408,8 @@ func (d *storageOverviewDataSource) Read(ctx context.Context, req datasource.Rea
 	m.KeyCount = types.Int64Value(int64(o.GetUsage().GetKeyCount()))
 	m.MonthToDateCost = types.StringValue(o.GetUsage().GetMonthToDateCostUsd())
 	m.Currency = types.StringValue(o.GetUsage().GetCurrency())
+	m.EgressInternet, m.EgressPhron = egressFigures(o.GetUsage())
+	m.EgressFreeGB = types.Int64Value(int64(o.GetPricing().GetEgressInternetFreeGb()))
 	m.PricePerGBMonthUSD = types.StringValue(o.GetPricing().GetPricePerGbMonthUsd())
 	m.PricePerGBHour = types.StringValue(o.GetPricing().GetPricePerGbHour())
 	m.WriteRequestsPrice = types.StringValue(o.GetPricing().GetPricePerMillionWriteRequestsUsd())
@@ -410,4 +418,13 @@ func (d *storageOverviewDataSource) Read(ctx context.Context, req datasource.Rea
 	m.PricingCurrency = types.StringValue(o.GetPricing().GetCurrency())
 	m.Locations = locationsFrom(o.GetLocations())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+// egressFigures returns the month's egress to the internet and to Phron Servers, both null when the API could not read
+// them from billing: a 0 there would read as "nothing sent".
+func egressFigures(u *phronv1.StorageUsage) (internet, phron types.Int64) {
+	if u == nil || u.GetEgressUnavailable() {
+		return types.Int64Null(), types.Int64Null()
+	}
+	return types.Int64Value(u.GetEgressBytesThisMonth()), types.Int64Value(u.GetEgressPhronBytesThisMonth())
 }

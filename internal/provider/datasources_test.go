@@ -57,3 +57,17 @@ func TestStorageOverviewPrices(t *testing.T) {
 		}
 	}
 }
+
+func TestEgressFiguresAreNullWhenUnavailable(t *testing.T) {
+	internet, phron := egressFigures(&phronv1.StorageUsage{EgressBytesThisMonth: 5, EgressPhronBytesThisMonth: 7})
+	if internet.ValueInt64() != 5 || phron.ValueInt64() != 7 || internet.IsNull() || phron.IsNull() {
+		t.Fatalf("readable figures: got %v and %v, want 5 and 7", internet, phron)
+	}
+	// A figure billing could not give is null, never a 0 that reads as "nothing sent".
+	for _, u := range []*phronv1.StorageUsage{nil, {EgressBytesThisMonth: 5, EgressUnavailable: true}} {
+		internet, phron = egressFigures(u)
+		if !internet.IsNull() || !phron.IsNull() {
+			t.Fatalf("unavailable figures for %v: got %v and %v, want null", u, internet, phron)
+		}
+	}
+}

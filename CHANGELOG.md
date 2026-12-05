@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.0
+
+- The `phron_storage_overview` data source reads this month's data sent from Object Storage: `egress_internet_bytes_this_month` (bytes to the internet as billing counts them, before the free first tier; until Phron splits the internet from Phron Servers it also counts data sent to Phron Servers), `egress_phron_bytes_this_month` (bytes to Phron Servers, not charged; 0 until that split) and `egress_internet_free_gb` (the decimal GB each UTC calendar month includes at no charge; `price_per_tb_egress_internet` applies above it). Both byte figures are null when the API could not read this month's figure from billing, never 0.
+- Requires `github.com/phron-net/api` v0.29.0.
+
 ## 0.18.0
 
 - `phron_server` no longer has `uplink_pending`: the API no longer records a 10 Gbps wish, so there is nothing to read. Remove any reference to it.
