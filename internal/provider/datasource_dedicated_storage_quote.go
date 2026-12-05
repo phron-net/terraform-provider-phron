@@ -40,16 +40,16 @@ func (d *dedicatedStorageQuoteDataSource) Metadata(_ context.Context, req dataso
 
 func (d *dedicatedStorageQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "What dedicated Object Storage in a Location costs and includes, whether it can be created there now, and how many of the Organization's allowed dedicated storages are in use. Pass monthly_fee and currency to phron_dedicated_storage as accepted_monthly_fee and accepted_currency.",
+		Description: "What dedicated Object Storage in a Location costs, whether a block of it can be bought there now, and how many of the Organization's allowed dedicated storages are in use. The monthly fee includes no storage: the space is bought in blocks (see phron_dedicated_storage_availability) and billed at price_per_gb_hour on the reserved bytes. Pass monthly_fee and currency to phron_dedicated_storage as accepted_monthly_fee and accepted_currency.",
 		Attributes: map[string]schema.Attribute{
 			"workspace_id":       schema.StringAttribute{Optional: true, Description: "The Workspace the storage would belong to; the price is in the currency of the Wallet that pays for it. Empty means the Organization's default Workspace."},
 			"location":           schema.StringAttribute{Required: true, Description: "The Location id asked about."},
 			"currency":           schema.StringAttribute{Computed: true, Description: "The ISO 4217 code every amount here is in."},
-			"monthly_fee":        schema.StringAttribute{Computed: true, Description: "The fee per month of 730 hours, with two decimals, for example \"199.00\". Billed by the hour (hourly_fee). Empty while no price in this currency is in force."},
+			"monthly_fee":        schema.StringAttribute{Computed: true, Description: "The fee per month of 730 hours, with two decimals, for example \"10.00\". Billed by the hour (hourly_fee). It includes no storage: the space is paid for by the reserved bytes (price_per_gb_hour). Empty while no price in this currency is in force."},
 			"hourly_fee":         schema.StringAttribute{Computed: true, Description: "The fee per hour."},
-			"included_bytes":     schema.Int64Attribute{Computed: true, Description: "The stored bytes each calendar month includes at no charge."},
-			"price_per_gb_hour":  schema.StringAttribute{Computed: true, Description: "The price per GB (1,000,000,000 bytes) per hour for stored bytes above included_bytes, to two significant figures. Requests and data transfer cost what they cost on shared storage."},
-			"available":          schema.BoolAttribute{Computed: true, Description: "Whether dedicated storage can be created in the Location now."},
+			"included_bytes":     schema.Int64Attribute{Computed: true, Description: "The stored bytes each calendar month includes at no charge; 0 when the price includes none."},
+			"price_per_gb_hour":  schema.StringAttribute{Computed: true, Description: "The price per GB (1,000,000,000 bytes) per hour for the reserved bytes of a dedicated storage (the usable bytes of the blocks it has bought), whether they are filled or not, to two significant figures. Requests and data transfer cost what they cost on shared storage."},
+			"available":          schema.BoolAttribute{Computed: true, Description: "Whether a block of dedicated storage can be bought in the Location now."},
 			"unavailable_reason": schema.StringAttribute{Computed: true, Description: "Why not, when available is false."},
 			"limit":              schema.Int64Attribute{Computed: true, Description: "How many dedicated storages the Organization may have."},
 			"in_use":             schema.Int64Attribute{Computed: true, Description: "How many it has, in every Workspace."},

@@ -3,15 +3,21 @@ package provider
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
@@ -37,10 +43,14 @@ type dedicatedStorageModel struct {
 	WorkspaceID        types.String `tfsdk:"workspace_id"`
 	AcceptedMonthlyFee types.String `tfsdk:"accepted_monthly_fee"`
 	AcceptedCurrency   types.String `tfsdk:"accepted_currency"`
+	Block              types.String `tfsdk:"block"`
+	BlockCount         types.Int64  `tfsdk:"block_count"`
 	RequestID          types.String `tfsdk:"request_id"`
 	Region             types.String `tfsdk:"region"`
 	EndpointURL        types.String `tfsdk:"endpoint_url"`
 	State              types.String `tfsdk:"state"`
+	ReservedBytes      types.Int64  `tfsdk:"reserved_bytes"`
+	Blocks             types.Int64  `tfsdk:"blocks"`
 	CreatedAt          types.String `tfsdk:"created_at"`
 }
 
@@ -51,7 +61,7 @@ func (r *dedicatedStorageResource) Metadata(_ context.Context, req resource.Meta
 func (r *dedicatedStorageResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	keep := []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
 	resp.Schema = schema.Schema{
-		Description: "Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It has a monthly fee, billed by the hour from the first whole hour it is active, and includes some stored bytes (see phron_dedicated_storage_quote). An Organization may have a limited number (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good; the destroy waits until the storage is gone, since its name stays taken until then.",
+		Description: "Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It is bought in blocks: the create buys block_count blocks of the block you name (the blocks on offer are listed by data.phron_dedicated_storage_availability), and phron_dedicated_storage_blocks buys more later. The storage never grows by itself. It has a monthly fee, billed by the hour from the first whole hour it is active, which includes no storage; the usable bytes of the blocks bought (reserved_bytes) are billed at the storage rate (see phron_dedicated_storage_quote) whether they are filled or not. An Organization may have a limited number of dedicated storages (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good; the destroy waits until the storage is gone, since its name stays taken until then.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -75,11 +85,23 @@ func (r *dedicatedStorageResource) Schema(_ context.Context, _ resource.SchemaRe
 			},
 			"accepted_monthly_fee": schema.StringAttribute{
 				Required:    true,
-				Description: "The monthly fee you accept, exactly as data.phron_dedicated_storage_quote answers it (for example \"199.00\"). The create fails when the price in force differs, so a price change is never accepted silently. Read only at creation: a later change updates the state and nothing else.",
+				Description: "The monthly fee you accept, exactly as data.phron_dedicated_storage_quote answers it (for example \"10.00\"). The create fails when the price in force differs, so a price change is never accepted silently. Read only at creation: a later change updates the state and nothing else.",
 			},
 			"accepted_currency": schema.StringAttribute{
 				Required:    true,
 				Description: "The currency of accepted_monthly_fee, as the quote answers it (for example \"EUR\"). Read only at creation, like accepted_monthly_fee.",
+			},
+			"block": schema.StringAttribute{
+				Required:    true,
+				Description: "The block to buy first: its key, as data.phron_dedicated_storage_availability lists it for the Location (`blocks[*].key`). A block is a size of dedicated storage; its usable bytes are reserved from the first whole hour the storage is active and billed whether they are filled or not. A key stays valid only until the Location's capacity changes. Read only at creation, like accepted_monthly_fee: a later change updates the state and nothing else, so it neither buys a block nor replaces the storage (and its data); buy more space with phron_dedicated_storage_blocks.",
+				Validators:  []validator.String{stringvalidator.LengthAtLeast(1)},
+			},
+			"block_count": schema.Int64Attribute{
+				Optional:    true,
+				Computed:    true,
+				Default:     int64default.StaticInt64(1),
+				Description: "How many blocks of block to buy with the create (default 1). All or nothing: every block is bought or the create fails. Read only at creation, like block.",
+				Validators:  []validator.Int64{int64validator.Between(1, math.MaxInt32)},
 			},
 			"request_id": schema.StringAttribute{
 				Computed:      true,
@@ -99,6 +121,16 @@ func (r *dedicatedStorageResource) Schema(_ context.Context, _ resource.SchemaRe
 			"state": schema.StringAttribute{
 				Computed:    true,
 				Description: "The storage state, for example \"active\" or \"writes_blocked\".",
+			},
+			"reserved_bytes": schema.Int64Attribute{
+				Computed:      true,
+				Description:   "The usable bytes of all the blocks bought for this storage together: the create's blocks and every phron_dedicated_storage_blocks purchase. Billed at the storage rate whether they are filled or not.",
+				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
+			},
+			"blocks": schema.Int64Attribute{
+				Computed:      true,
+				Description:   "How many blocks have been bought for this storage, in all.",
+				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"created_at": schema.StringAttribute{
 				Computed:      true,
@@ -126,6 +158,8 @@ func (m *dedicatedStorageModel) fromHive(h *phronv1.DedicatedHive) {
 	m.Region = types.StringValue(h.GetRegion())
 	m.EndpointURL = types.StringValue(h.GetEndpointUrl())
 	m.State = types.StringValue(enumWord("STORAGE_TENANT_STATE_", h.GetState().String()))
+	m.ReservedBytes = types.Int64Value(h.GetReservedBytes())
+	m.Blocks = types.Int64Value(int64(h.GetBlocks()))
 	if h.GetCreatedAt() != nil {
 		m.CreatedAt = types.StringValue(h.GetCreatedAt().AsTime().UTC().Format(time.RFC3339))
 	} else {
@@ -134,6 +168,20 @@ func (m *dedicatedStorageModel) fromHive(h *phronv1.DedicatedHive) {
 	// The API names the Workspace it resolved; keep an empty configuration empty.
 	if !m.WorkspaceID.IsNull() && m.WorkspaceID.ValueString() != "" {
 		m.WorkspaceID = types.StringValue(h.GetWorkspaceId())
+	}
+}
+
+// createRequest builds the CreateDedicatedHive call: the block and how many of it the create buys go with it.
+func (m *dedicatedStorageModel) createRequest(requestID string) *phronv1.CreateDedicatedHiveRequest {
+	return &phronv1.CreateDedicatedHiveRequest{
+		WorkspaceId:        m.WorkspaceID.ValueString(),
+		Location:           m.Location.ValueString(),
+		Name:               m.Name.ValueString(),
+		RequestId:          requestID,
+		AcceptedMonthlyFee: m.AcceptedMonthlyFee.ValueString(),
+		AcceptedCurrency:   m.AcceptedCurrency.ValueString(),
+		Block:              m.Block.ValueString(),
+		BlockCount:         int32(m.BlockCount.ValueInt64()),
 	}
 }
 
@@ -163,14 +211,7 @@ func (r *dedicatedStorageResource) Create(ctx context.Context, req resource.Crea
 		return
 	}
 	m.RequestID = types.StringValue(requestID)
-	createReq := &phronv1.CreateDedicatedHiveRequest{
-		WorkspaceId:        m.WorkspaceID.ValueString(),
-		Location:           m.Location.ValueString(),
-		Name:               m.Name.ValueString(),
-		RequestId:          requestID,
-		AcceptedMonthlyFee: m.AcceptedMonthlyFee.ValueString(),
-		AcceptedCurrency:   m.AcceptedCurrency.ValueString(),
-	}
+	createReq := m.createRequest(requestID)
 	var hive *phronv1.DedicatedHive
 	// The request_id makes the create idempotent, so a dropped answer is retried safely.
 	err = retryUnavailable(ctx, func() error {
@@ -233,7 +274,8 @@ func (r *dedicatedStorageResource) Read(ctx context.Context, req resource.ReadRe
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
-// Update only takes accepted_monthly_fee and accepted_currency into the state: the API reads them at creation only.
+// Update only takes accepted_monthly_fee, accepted_currency, block and block_count into the state: the API reads them
+// at creation only.
 func (r *dedicatedStorageResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan, prior dedicatedStorageModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -242,6 +284,7 @@ func (r *dedicatedStorageResource) Update(ctx context.Context, req resource.Upda
 		return
 	}
 	prior.AcceptedMonthlyFee, prior.AcceptedCurrency = plan.AcceptedMonthlyFee, plan.AcceptedCurrency
+	prior.Block, prior.BlockCount = plan.Block, plan.BlockCount
 	resp.Diagnostics.Append(resp.State.Set(ctx, &prior)...)
 }
 

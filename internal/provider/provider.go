@@ -183,6 +183,7 @@ func (p *phronProvider) Resources(_ context.Context) []func() resource.Resource 
 		NewStorageBucketLimitResource,
 		NewStorageKeyResource,
 		NewDedicatedStorageResource,
+		NewDedicatedStorageBlocksResource,
 	}
 }
 
@@ -195,6 +196,7 @@ func (p *phronProvider) DataSources(_ context.Context) []func() datasource.DataS
 		NewServerQuoteDataSource,
 		NewStorageOverviewDataSource,
 		NewDedicatedStorageQuoteDataSource,
+		NewDedicatedStorageAvailabilityDataSource,
 	}
 }
 
