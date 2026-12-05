@@ -3,12 +3,12 @@
 page_title: "phron_dedicated_storage Resource - phron"
 subcategory: ""
 description: |-
-  Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It has a monthly fee, billed by the hour from the first whole hour it is active, and includes some stored bytes (see phron_dedicated_storage_quote). An Organization may have a limited number (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good.
+  Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It has a monthly fee, billed by the hour from the first whole hour it is active, and includes some stored bytes (see phron_dedicated_storage_quote). An Organization may have a limited number (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good; the destroy waits until the storage is gone, since its name stays taken until then.
 ---
 
 # phron_dedicated_storage (Resource)
 
-Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It has a monthly fee, billed by the hour from the first whole hour it is active, and includes some stored bytes (see phron_dedicated_storage_quote). An Organization may have a limited number (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good.
+Dedicated Object Storage: storage of the Organization's own in one Location, shared with no other Organization, with its own S3 endpoint and bucket names. It has a monthly fee, billed by the hour from the first whole hour it is active, and includes some stored bytes (see phron_dedicated_storage_quote). An Organization may have a limited number (5 unless Phron changed it). Put buckets and keys in it with dedicated_storage_id on phron_storage_bucket and phron_storage_key. Destroying it deletes every bucket and object in it, for good; the destroy waits until the storage is gone, since its name stays taken until then.
 
 ## Example Usage
 
