@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.0
+
+- `phron_custom_operating_system` takes `url` as a source (`https_url`, and an optional `sha256`): Phron downloads a raw or qcow2 disk image, or for `kind = "install_media"` an ISO, from an https URL, with the same limits as an object in a bucket. The import fails when the file's SHA-256 differs from `sha256`. A query string in `https_url` (a signed URL's token) is used for the download and never read back, so the state keeps the address you wrote. A host that has only an IPv4 address is reached through a public gateway and can be slow. `url` is one of the exclusive sources and replaces the resource when it changes; the `phron_custom_operating_system` and `phron_custom_operating_systems` data sources answer it (without the query string).
+- Requires `github.com/phron-net/api` v0.36.0.
+
 ## 0.21.0
 
 - Install media. `phron_custom_operating_system` takes `kind` (`"disk"`, the default, or `"install_media"`: an ISO of at most 20 GiB from `bucket_object`, or a copy of another installer image), `firmware` (`"bios"`, `"uefi"` or `"uefi_secure"`) and `tpm` (a virtual TPM 2.0), all read back. `firmware` and `tpm` change in place and do not affect Servers already created; `kind` replaces the resource. A copy takes its source's `firmware` and `tpm`.

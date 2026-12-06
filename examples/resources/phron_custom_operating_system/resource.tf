@@ -19,6 +19,11 @@ resource "phron_custom_operating_system" "golden" {
 
 # Other sources, exactly one per resource:
 #
+#   url = {                       # a file Phron downloads: a vendor's cloud image, an ISO from a mirror
+#     https_url = "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
+#     sha256    = "..."           # optional: the import fails if the file's SHA-256 differs
+#   }
+#
 #   disk_backup = {
 #     server_id      = phron_server.web.id
 #     disk_backup_id = "..." # a READY on-demand disk backup of that Server
@@ -64,4 +69,30 @@ resource "phron_server" "windows" {
   vcpus      = 4
   memory_gib = 8
   disk_gib   = 80
+}
+
+# A cloud image straight from its vendor, no bucket in between. A query string in the
+# address (a signed URL's token) is used for the download and is never read back.
+resource "phron_custom_operating_system" "debian" {
+  name     = "debian-13"
+  location = "fsn1"
+
+  url = {
+    https_url = "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
+  }
+
+  cloud_init = true
+  login_user = "debian"
+}
+
+# An installer ISO from a mirror, checked against the SHA-256 the mirror publishes (replace the placeholder).
+resource "phron_custom_operating_system" "debian_installer" {
+  name     = "debian-13-netinst"
+  kind     = "install_media"
+  location = "fsn1"
+
+  url = {
+    https_url = "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/debian-13.0.0-amd64-netinst.iso"
+    sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+  }
 }

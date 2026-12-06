@@ -28,6 +28,7 @@ type customOSItem struct {
 	LoginUser        types.String `tfsdk:"login_user"`
 	DiskBackup       types.Object `tfsdk:"disk_backup"`
 	BucketObject     types.Object `tfsdk:"bucket_object"`
+	URL              types.Object `tfsdk:"url"`
 	SourceCustomOSID types.String `tfsdk:"source_custom_operating_system_id"`
 	State            types.String `tfsdk:"state"`
 	FailureReason    types.String `tfsdk:"failure_reason"`
@@ -43,7 +44,7 @@ func customOSItemFrom(c *phronv1.CustomOperatingSystem) customOSItem {
 	return customOSItem{
 		ID: m.ID, Name: m.Name, Description: m.Description, WorkspaceID: m.WorkspaceID, Location: m.Location,
 		Kind: m.Kind, Firmware: m.Firmware, TPM: m.TPM,
-		CloudInit: m.CloudInit, LoginUser: m.LoginUser, DiskBackup: m.DiskBackup, BucketObject: m.BucketObject,
+		CloudInit: m.CloudInit, LoginUser: m.LoginUser, DiskBackup: m.DiskBackup, BucketObject: m.BucketObject, URL: m.URL,
 		SourceCustomOSID: m.SourceCustomOSID, State: m.State, FailureReason: m.FailureReason,
 		SizeBytes: m.SizeBytes, MinDiskGiB: m.MinDiskGiB, CreatedAt: types.StringValue(createdAtWord(c)),
 	}
@@ -84,6 +85,14 @@ func customOSComputedAttrs() map[string]schema.Attribute {
 			Attributes: map[string]schema.Attribute{
 				"bucket":     schema.StringAttribute{Computed: true, Description: "The bucket's name."},
 				"object_key": schema.StringAttribute{Computed: true, Description: "The object's key."},
+			},
+		},
+		"url": schema.SingleNestedAttribute{
+			Computed:    true,
+			Description: "The source, when it is a file downloaded from an https URL.",
+			Attributes: map[string]schema.Attribute{
+				"https_url": schema.StringAttribute{Computed: true, Description: "The address, without its query string or fragment."},
+				"sha256":    schema.StringAttribute{Computed: true, Description: "The SHA-256 the file had to have, when one was set."},
 			},
 		},
 		"source_custom_operating_system_id": schema.StringAttribute{Computed: true, Description: "The source, when it is a copy of another Custom Operating System."},

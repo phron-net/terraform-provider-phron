@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -50,6 +51,7 @@ type customOSModel struct {
 	LoginUser        types.String `tfsdk:"login_user"`
 	DiskBackup       types.Object `tfsdk:"disk_backup"`
 	BucketObject     types.Object `tfsdk:"bucket_object"`
+	URL              types.Object `tfsdk:"url"`
 	SourceCustomOSID types.String `tfsdk:"source_custom_operating_system_id"`
 	State            types.String `tfsdk:"state"`
 	FailureReason    types.String `tfsdk:"failure_reason"`
@@ -64,6 +66,11 @@ type cosDiskBackupModel struct {
 	DiskBackupID types.String `tfsdk:"disk_backup_id"`
 }
 
+type cosURLModel struct {
+	HTTPSURL types.String `tfsdk:"https_url"`
+	SHA256   types.String `tfsdk:"sha256"`
+}
+
 type cosBucketModel struct {
 	Bucket    types.String `tfsdk:"bucket"`
 	ObjectKey types.String `tfsdk:"object_key"`
@@ -72,6 +79,7 @@ type cosBucketModel struct {
 var (
 	cosDiskBackupAttrTypes = map[string]attr.Type{"server_id": types.StringType, "disk_backup_id": types.StringType}
 	cosBucketAttrTypes     = map[string]attr.Type{"bucket": types.StringType, "object_key": types.StringType}
+	cosURLAttrTypes        = map[string]attr.Type{"https_url": types.StringType, "sha256": types.StringType}
 	timeoutsAttrTypes      = map[string]attr.Type{"create": types.StringType}
 )
 
@@ -124,7 +132,7 @@ func (r *customOSResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"kind": schema.StringAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "What it holds: \"disk\" (the default) or \"install_media\". An installer image comes from `bucket_object` (an ISO) or `source_custom_operating_system_id` (a copy of another installer image, which keeps its kind); a disk backup is not a source, and cloud_init and login_user do not apply to it. Changing it replaces the resource.",
+				Description:   "What it holds: \"disk\" (the default) or \"install_media\". An installer image comes from `bucket_object` or `url` (an ISO) or `source_custom_operating_system_id` (a copy of another installer image, which keeps its kind); a disk backup is not a source, and cloud_init and login_user do not apply to it. Changing it replaces the resource.",
 				Validators:    []validator.String{stringvalidator.OneOf("disk", "install_media")},
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
 			},
@@ -155,7 +163,7 @@ func (r *customOSResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			},
 			"disk_backup": schema.SingleNestedAttribute{
 				Optional:    true,
-				Description: "Source: an on-demand disk backup of a Server of your Organization. Exactly one of disk_backup, bucket_object and source_custom_operating_system_id is required. Changing it replaces the resource.",
+				Description: "Source: an on-demand disk backup of a Server of your Organization. Exactly one of disk_backup, bucket_object, url and source_custom_operating_system_id is required. Changing it replaces the resource.",
 				Attributes: map[string]schema.Attribute{
 					"server_id":      schema.StringAttribute{Required: true, Description: "The Server the disk backup was taken of (it may be deleted while its disk backups are still kept)."},
 					"disk_backup_id": schema.StringAttribute{Required: true, Description: "The id of a READY on-demand disk backup of that Server."},
@@ -168,6 +176,21 @@ func (r *customOSResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Attributes: map[string]schema.Attribute{
 					"bucket":     schema.StringAttribute{Required: true, Description: "The bucket's name."},
 					"object_key": schema.StringAttribute{Required: true, Description: "The object's key in that bucket."},
+				},
+				PlanModifiers: []planmodifier.Object{objectplanmodifier.RequiresReplace()},
+			},
+			"url": schema.SingleNestedAttribute{
+				Optional:    true,
+				Description: "Source: a file the platform downloads from the internet: a raw or qcow2 disk image, or (kind \"install_media\") an ISO. It has the same limits as an object in a bucket. A host that has only an IPv4 address is reached through a public gateway, which can be slow. Changing it replaces the resource.",
+				Attributes: map[string]schema.Attribute{
+					"https_url": schema.StringAttribute{
+						Required:    true,
+						Description: "The address of the file: an https URL of at most 2048 characters, with no user name or password in it (a private file belongs in a bucket), on a public host name or a global IPv6 address, port 443. Redirects are followed to https only. A query string, such as a signed URL's token, is used for the download and is never read back: the state keeps what you wrote.",
+					},
+					"sha256": schema.StringAttribute{
+						Optional:    true,
+						Description: "The SHA-256 of the file as the address serves it, as 64 hexadecimal characters (`sha256sum` prints it). The import fails when the file's SHA-256 differs.",
+					},
 				},
 				PlanModifiers: []planmodifier.Object{objectplanmodifier.RequiresReplace()},
 			},
@@ -217,22 +240,22 @@ func (r *customOSResource) ValidateConfig(ctx context.Context, req resource.Vali
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if m.DiskBackup.IsUnknown() || m.BucketObject.IsUnknown() || m.SourceCustomOSID.IsUnknown() {
+	if m.DiskBackup.IsUnknown() || m.BucketObject.IsUnknown() || m.URL.IsUnknown() || m.SourceCustomOSID.IsUnknown() {
 		return
 	}
 	n := 0
-	for _, set := range []bool{!m.DiskBackup.IsNull(), !m.BucketObject.IsNull(), !m.SourceCustomOSID.IsNull()} {
+	for _, set := range []bool{!m.DiskBackup.IsNull(), !m.BucketObject.IsNull(), !m.URL.IsNull(), !m.SourceCustomOSID.IsNull()} {
 		if set {
 			n++
 		}
 	}
 	if n != 1 {
 		resp.Diagnostics.AddError("Exactly one source is required",
-			"Set exactly one of disk_backup, bucket_object and source_custom_operating_system_id.")
+			"Set exactly one of disk_backup, bucket_object, url and source_custom_operating_system_id.")
 	}
 	if !m.Kind.IsUnknown() && m.Kind.ValueString() == "install_media" {
 		if !m.DiskBackup.IsNull() {
-			resp.Diagnostics.AddAttributeError(path.Root("disk_backup"), "Not a source for installer media", "An installer image comes from bucket_object or source_custom_operating_system_id, not from a disk backup.")
+			resp.Diagnostics.AddAttributeError(path.Root("disk_backup"), "Not a source for installer media", "An installer image comes from bucket_object, url or source_custom_operating_system_id, not from a disk backup.")
 		}
 		if !m.CloudInit.IsNull() && !m.CloudInit.IsUnknown() && m.CloudInit.ValueBool() || !m.LoginUser.IsNull() && !m.LoginUser.IsUnknown() && m.LoginUser.ValueString() != "" {
 			resp.Diagnostics.AddError("cloud_init and login_user do not apply", "An installer image has no cloud-init and no login user.")
@@ -339,6 +362,8 @@ func applyCustomOS(m *customOSModel, c *phronv1.CustomOperatingSystem, full bool
 	m.LoginUser = types.StringValue(c.GetLoginUser())
 	m.DiskBackup = types.ObjectNull(cosDiskBackupAttrTypes)
 	m.BucketObject = types.ObjectNull(cosBucketAttrTypes)
+	prevURL := m.URL
+	m.URL = types.ObjectNull(cosURLAttrTypes)
 	m.SourceCustomOSID = types.StringNull()
 	switch src := c.GetSource().(type) {
 	case *phronv1.CustomOperatingSystem_DiskBackup:
@@ -351,9 +376,45 @@ func applyCustomOS(m *customOSModel, c *phronv1.CustomOperatingSystem, full bool
 			"bucket":     types.StringValue(src.BucketObject.GetBucket()),
 			"object_key": types.StringValue(src.BucketObject.GetObjectKey()),
 		})
+	case *phronv1.CustomOperatingSystem_Url:
+		m.URL = urlSourceValue(prevURL, src.Url)
 	case *phronv1.CustomOperatingSystem_CustomOperatingSystemId:
 		m.SourceCustomOSID = types.StringValue(src.CustomOperatingSystemId)
 	}
+}
+
+// urlSourceValue is the `url` attribute from what the API shows. The API never shows a query string (a signed URL's
+// token), so when the configured address is the shown one plus a query string or a fragment, the configured value
+// stays: reading it back would plan a replacement on every run. The checksum is null when none was set.
+func urlSourceValue(configured types.Object, shown *phronv1.CustomOperatingSystemUrlSource) types.Object {
+	address := shown.GetHttpsUrl()
+	sum := types.StringNull()
+	if s := shown.GetSha256(); s != "" {
+		sum = types.StringValue(s)
+	}
+	if !configured.IsNull() && !configured.IsUnknown() {
+		var c cosURLModel
+		if d := configured.As(context.Background(), &c, basetypes.ObjectAsOptions{}); !d.HasError() {
+			if strings.EqualFold(withoutQuery(c.HTTPSURL.ValueString()), address) {
+				address = c.HTTPSURL.ValueString()
+			}
+			if strings.EqualFold(c.SHA256.ValueString(), shown.GetSha256()) {
+				sum = c.SHA256
+			}
+		}
+	}
+	return types.ObjectValueMust(cosURLAttrTypes, map[string]attr.Value{
+		"https_url": types.StringValue(address),
+		"sha256":    sum,
+	})
+}
+
+// withoutQuery is an address up to its query string or fragment.
+func withoutQuery(address string) string {
+	if i := strings.IndexAny(address, "?#"); i >= 0 {
+		return address[:i]
+	}
+	return address
 }
 
 func (m *customOSModel) createRequest(ctx context.Context, requestID string) (*phronv1.CreateCustomOperatingSystemRequest, error) {
@@ -385,6 +446,14 @@ func (m *customOSModel) createRequest(ctx context.Context, requestID string) (*p
 		}
 		req.Source = &phronv1.CreateCustomOperatingSystemRequest_BucketObject{BucketObject: &phronv1.CustomOperatingSystemBucketSource{
 			Bucket: b.Bucket.ValueString(), ObjectKey: b.ObjectKey.ValueString(),
+		}}
+	case !m.URL.IsNull() && !m.URL.IsUnknown():
+		var u cosURLModel
+		if d := m.URL.As(ctx, &u, basetypes.ObjectAsOptions{}); d.HasError() {
+			return nil, fmt.Errorf("reading url: %s", d.Errors()[0].Detail())
+		}
+		req.Source = &phronv1.CreateCustomOperatingSystemRequest_Url{Url: &phronv1.CustomOperatingSystemUrlSource{
+			HttpsUrl: u.HTTPSURL.ValueString(), Sha256: u.SHA256.ValueString(),
 		}}
 	case !m.SourceCustomOSID.IsNull() && !m.SourceCustomOSID.IsUnknown():
 		req.Source = &phronv1.CreateCustomOperatingSystemRequest_CustomOperatingSystemId{CustomOperatingSystemId: m.SourceCustomOSID.ValueString()}
