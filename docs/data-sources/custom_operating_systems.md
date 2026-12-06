@@ -51,6 +51,7 @@ Read-Only:
 - `source_custom_operating_system_id` (String) The source, when it is a copy of another Custom Operating System.
 - `state` (String) "importing", "ready" or "failed".
 - `tpm` (Boolean) Whether a Server created from it has a virtual TPM 2.0.
+- `url` (Attributes) The source, when it is a file downloaded from an https URL. (see [below for nested schema](#nestedatt--custom_operating_systems--url))
 - `workspace_id` (String) The Workspace it belongs to.
 
 <a id="nestedatt--custom_operating_systems--bucket_object"></a>
@@ -69,3 +70,12 @@ Read-Only:
 
 - `disk_backup_id` (String) The disk backup id.
 - `server_id` (String) The Server the disk backup was taken of.
+
+
+<a id="nestedatt--custom_operating_systems--url"></a>
+### Nested Schema for `custom_operating_systems.url`
+
+Read-Only:
+
+- `https_url` (String) The address, without its query string or fragment.
+- `sha256` (String) The SHA-256 the file had to have, when one was set.
