@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -77,6 +78,11 @@ func (f *fakeServerService) CreateServer(_ context.Context, req *connect.Request
 		WorkspaceId:     "ws-default",
 		Ipv6Prefix:      "2001:db8:1::/64",
 		SshAddress:      "2001:db8:1::1",
+		Firmware:        m.GetFirmware(),
+		Tpm:             m.GetTpm(),
+	}
+	for _, id := range m.GetInstallMediaIds() {
+		s.InstallMedia = append(s.InstallMedia, &phronv1.ServerInstallMedia{InstallMediaId: id})
 	}
 	f.servers[s.Id] = s
 	f.byRequest[m.GetRequestId()] = s.Id
@@ -246,6 +252,33 @@ func testServerModel() *serverModel {
 		OwnPrefix:               types.BoolValue(false),
 		Uplink:                  types.StringValue("1gbps"),
 		ScheduledDiskBackups:    types.BoolValue(false),
+	}
+}
+
+// A Server created from installer images sends them, the firmware and the TPM, and reads the attached images back.
+func TestServerCreateFromInstallMedia(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeServerService()
+	r := &serverResource{clients: newTestClients(t, fake, nil)}
+	m := testServerModel()
+	m.OperatingSystemID = types.StringNull()
+	m.UserData = types.StringNull()
+	m.SSHKeyIDs = stringsToSet(nil)
+	m.InstallMediaIDs = types.ListValueMust(types.StringType, []attr.Value{types.StringValue("iso-1"), types.StringValue("iso-2")})
+	m.Firmware = types.StringValue("uefi_secure")
+	m.TPM = types.BoolValue(true)
+	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	got := fake.lastCreate
+	if ids := got.GetInstallMediaIds(); len(ids) != 2 || ids[0] != "iso-1" || ids[1] != "iso-2" {
+		t.Fatalf("install_media_ids sent as %v", ids)
+	}
+	if got.GetFirmware() != phronv1.ServerFirmware_SERVER_FIRMWARE_UEFI_SECURE || got.Tpm == nil || !got.GetTpm() {
+		t.Fatalf("firmware %v, tpm %v", got.GetFirmware(), got.Tpm)
+	}
+	if m.Firmware.ValueString() != "uefi_secure" || !m.TPM.ValueBool() || len(m.InstallMedia.Elements()) != 2 {
+		t.Fatalf("model after create: %+v", m)
 	}
 }
 

@@ -36,3 +36,32 @@ resource "phron_server" "from_golden" {
   memory_gib = 2
   disk_gib   = max(40, phron_custom_operating_system.golden.min_disk_gib)
 }
+
+# An installer image: an ISO of at most 20 GiB in one of your own buckets. A Server
+# boots it to install a system onto its own empty disk.
+resource "phron_custom_operating_system" "windows_installer" {
+  name     = "windows-11-installer"
+  kind     = "install_media"
+  location = "fsn1"
+
+  bucket_object = {
+    bucket     = "images"
+    object_key = "windows-11.iso"
+  }
+
+  firmware = "uefi_secure" # "bios" (default), "uefi" or "uefi_secure"
+  tpm      = true          # a virtual TPM 2.0, which Windows 11 needs
+}
+
+# The Server has an empty disk and boots the installer. It has no cloud-init, so no
+# SSH key is installed (ssh_key_ids may be empty) and user_data is refused.
+resource "phron_server" "windows" {
+  name              = "windows-1"
+  location          = phron_custom_operating_system.windows_installer.location
+  install_media_ids = [phron_custom_operating_system.windows_installer.id]
+  ssh_key_ids       = []
+
+  vcpus      = 4
+  memory_gib = 8
+  disk_gib   = 80
+}

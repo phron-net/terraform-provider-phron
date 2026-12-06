@@ -21,6 +21,9 @@ type customOSItem struct {
 	Description      types.String `tfsdk:"description"`
 	WorkspaceID      types.String `tfsdk:"workspace_id"`
 	Location         types.String `tfsdk:"location"`
+	Kind             types.String `tfsdk:"kind"`
+	Firmware         types.String `tfsdk:"firmware"`
+	TPM              types.Bool   `tfsdk:"tpm"`
 	CloudInit        types.Bool   `tfsdk:"cloud_init"`
 	LoginUser        types.String `tfsdk:"login_user"`
 	DiskBackup       types.Object `tfsdk:"disk_backup"`
@@ -39,6 +42,7 @@ func customOSItemFrom(c *phronv1.CustomOperatingSystem) customOSItem {
 	applyCustomOS(&m, c, true)
 	return customOSItem{
 		ID: m.ID, Name: m.Name, Description: m.Description, WorkspaceID: m.WorkspaceID, Location: m.Location,
+		Kind: m.Kind, Firmware: m.Firmware, TPM: m.TPM,
 		CloudInit: m.CloudInit, LoginUser: m.LoginUser, DiskBackup: m.DiskBackup, BucketObject: m.BucketObject,
 		SourceCustomOSID: m.SourceCustomOSID, State: m.State, FailureReason: m.FailureReason,
 		SizeBytes: m.SizeBytes, MinDiskGiB: m.MinDiskGiB, CreatedAt: types.StringValue(createdAtWord(c)),
@@ -57,6 +61,8 @@ func customOSComputedAttrs() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
 		"description":    schema.StringAttribute{Computed: true, Description: "The description."},
 		"location":       schema.StringAttribute{Computed: true, Description: "The Location id it is stored in."},
+		"firmware":       schema.StringAttribute{Computed: true, Description: "The firmware a Server created from it boots with: \"bios\", \"uefi\" or \"uefi_secure\"."},
+		"tpm":            schema.BoolAttribute{Computed: true, Description: "Whether a Server created from it has a virtual TPM 2.0."},
 		"cloud_init":     schema.BoolAttribute{Computed: true, Description: "Whether the system runs cloud-init."},
 		"login_user":     schema.StringAttribute{Computed: true, Description: "The user the SSH keys are installed for when cloud_init is true."},
 		"state":          schema.StringAttribute{Computed: true, Description: "\"importing\", \"ready\" or \"failed\"."},
@@ -102,6 +108,7 @@ func (d *customOSDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 	attrs := customOSComputedAttrs()
 	attrs["id"] = schema.StringAttribute{Optional: true, Computed: true, Description: "The Custom Operating System id. Set either id, or name (with workspace_id)."}
 	attrs["name"] = schema.StringAttribute{Optional: true, Computed: true, Description: "Find it by this exact name, within workspace_id (or the whole Organization when that is empty). It is an error when no Custom Operating System, or more than one, has the name."}
+	attrs["kind"] = schema.StringAttribute{Optional: true, Computed: true, Description: "\"disk\" or \"install_media\". With name: only this kind is searched (empty means \"disk\"; ask for \"install_media\" to find an installer image by name). With id: it is the kind found."}
 	attrs["workspace_id"] = schema.StringAttribute{Optional: true, Computed: true, Description: "With name: only this Workspace's. Empty means every Workspace of the Organization."}
 	resp.Schema = schema.Schema{
 		Description: "One Custom Operating System, by id or by name.",
@@ -140,7 +147,7 @@ func (d *customOSDataSource) Read(ctx context.Context, req datasource.ReadReques
 		}
 		found = res.Msg.GetCustomOperatingSystem()
 	} else {
-		res, err := d.clients.Server.ListCustomOperatingSystems(ctx, connect.NewRequest(&phronv1.ListCustomOperatingSystemsRequest{WorkspaceId: cfg.WorkspaceID.ValueString()}))
+		res, err := d.clients.Server.ListCustomOperatingSystems(ctx, connect.NewRequest(&phronv1.ListCustomOperatingSystemsRequest{WorkspaceId: cfg.WorkspaceID.ValueString(), Kind: customOSKindToProto(cfg.Kind.ValueString())}))
 		if err != nil {
 			addErr(&resp.Diagnostics, "Listing Custom Operating Systems failed", err)
 			return
@@ -179,6 +186,7 @@ type customOSesDataSource struct{ clients *Clients }
 type customOSesModel struct {
 	ID                     types.String   `tfsdk:"id"`
 	WorkspaceID            types.String   `tfsdk:"workspace_id"`
+	Kind                   types.String   `tfsdk:"kind"`
 	CustomOperatingSystems []customOSItem `tfsdk:"custom_operating_systems"`
 }
 
@@ -191,11 +199,13 @@ func (d *customOSesDataSource) Schema(_ context.Context, _ datasource.SchemaRequ
 	item["id"] = schema.StringAttribute{Computed: true, Description: "The Custom Operating System id, as phron_server takes it in `custom_operating_system_id`."}
 	item["name"] = schema.StringAttribute{Computed: true, Description: "The name."}
 	item["workspace_id"] = schema.StringAttribute{Computed: true, Description: "The Workspace it belongs to."}
+	item["kind"] = schema.StringAttribute{Computed: true, Description: "\"disk\" or \"install_media\"."}
 	resp.Schema = schema.Schema{
 		Description: "The Custom Operating Systems of the Organization, newest first.",
 		Attributes: map[string]schema.Attribute{
 			"id":           schema.StringAttribute{Computed: true, Description: "The Workspace id listed, or \"custom_operating_systems\" for every Workspace."},
 			"workspace_id": schema.StringAttribute{Optional: true, Description: "Only this Workspace's; empty means every Workspace of the Organization."},
+			"kind":         schema.StringAttribute{Optional: true, Description: "Only this kind: \"disk\" or \"install_media\". Empty lists disks only."},
 			"custom_operating_systems": schema.ListNestedAttribute{
 				Computed:     true,
 				Description:  "The Custom Operating Systems.",
@@ -215,7 +225,7 @@ func (d *customOSesDataSource) Read(ctx context.Context, req datasource.ReadRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	res, err := d.clients.Server.ListCustomOperatingSystems(ctx, connect.NewRequest(&phronv1.ListCustomOperatingSystemsRequest{WorkspaceId: m.WorkspaceID.ValueString()}))
+	res, err := d.clients.Server.ListCustomOperatingSystems(ctx, connect.NewRequest(&phronv1.ListCustomOperatingSystemsRequest{WorkspaceId: m.WorkspaceID.ValueString(), Kind: customOSKindToProto(m.Kind.ValueString())}))
 	if err != nil {
 		addErr(&resp.Diagnostics, "Listing Custom Operating Systems failed", err)
 		return

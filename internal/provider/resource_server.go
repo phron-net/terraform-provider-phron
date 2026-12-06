@@ -7,11 +7,14 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
@@ -42,6 +45,10 @@ type serverModel struct {
 	Name                    types.String `tfsdk:"name"`
 	OperatingSystemID       types.String `tfsdk:"operating_system_id"`
 	CustomOSID              types.String `tfsdk:"custom_operating_system_id"`
+	InstallMediaIDs         types.List   `tfsdk:"install_media_ids"`
+	Firmware                types.String `tfsdk:"firmware"`
+	TPM                     types.Bool   `tfsdk:"tpm"`
+	InstallMedia            types.List   `tfsdk:"install_media"`
 	SSHKeyIDs               types.Set    `tfsdk:"ssh_key_ids"`
 	PrivateNetworkIDs       types.Set    `tfsdk:"private_network_ids"`
 	Location                types.String `tfsdk:"location"`
@@ -83,7 +90,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			},
 			"operating_system_id": schema.StringAttribute{
 				Optional:      true,
-				Description:   "The Operating System id; see the phron_operating_systems data source. Exactly one of operating_system_id and custom_operating_system_id is required.",
+				Description:   "The Operating System id; see the phron_operating_systems data source. Exactly one of operating_system_id, custom_operating_system_id and install_media_ids is required.",
 				PlanModifiers: replace,
 			},
 			"custom_operating_system_id": schema.StringAttribute{
@@ -91,10 +98,36 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Description:   "Start the Server from a READY Custom Operating System (phron_custom_operating_system) of the Server's Workspace and Location instead of a platform Operating System; the size's disk must be at least its min_disk_gib. The Server's login user is the Custom Operating System's. Exactly one of operating_system_id and custom_operating_system_id is required, and it excludes restore_from_disk_backup_id. Changing it replaces the Server (and importing a Server created from one leaves this unset, so the next plan replaces it).",
 				PlanModifiers: replace,
 			},
+			"install_media_ids": schema.ListAttribute{
+				Optional:    true,
+				ElementType: types.StringType,
+				Description: "Create the Server to install a system of your own: its disk is empty (of the size's disk) and these installer images (phron_custom_operating_system with kind \"install_media\", at most 2, in the order given) are attached as CD-ROMs, so it boots the first one when the disk has nothing to boot. Each must be READY and in the Server's Workspace and Location. The Server has no cloud-init: no SSH key is installed (ssh_key_ids may be empty), user_data is refused, and the installer sets up the network from the Server's addresses (ipv6_prefix, ssh_address). Exactly one of operating_system_id, custom_operating_system_id and install_media_ids is required. " +
+					"Changing it replaces the Server: the API attaches and detaches installer images only on a stopped Server, which this provider does not do for you, so detach an image after the install with the console or the API and leave this list as it is (the attribute is not read back; install_media shows what is attached now).",
+				PlanModifiers: []planmodifier.List{listplanmodifier.RequiresReplace()},
+			},
+			"firmware": schema.StringAttribute{
+				Optional:      true,
+				Computed:      true,
+				Validators:    []validator.String{stringvalidator.OneOf("bios", "uefi", "uefi_secure")},
+				Description:   "The firmware the Server boots with, fixed at creation: \"bios\", \"uefi\" (Secure Boot off) or \"uefi_secure\" (Secure Boot on). Left out, it is the Custom Operating System's (or the first installer image's) firmware. Only with custom_operating_system_id or install_media_ids: the API refuses it with a platform Operating System, which boots as its image does (firmware then reads empty), and with restore_from_disk_backup_id. Changing it replaces the Server.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
+			},
+			"tpm": schema.BoolAttribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "Give the Server a virtual TPM 2.0, whose state is kept across stops, starts and moves (Windows 11 needs one). Left out, it is the Custom Operating System's (or the first installer image's) setting. The same rules as firmware. Changing it replaces the Server.",
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown(), boolplanmodifier.RequiresReplace()},
+			},
+			"install_media": schema.ListAttribute{
+				Computed:      true,
+				ElementType:   types.StringType,
+				Description:   "The ids of the installer images attached to the Server now, in the order they were attached. Read only: an image is attached and detached outside this provider.",
+				PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()},
+			},
 			"ssh_key_ids": schema.SetAttribute{
 				Required:      true,
 				ElementType:   types.StringType,
-				Description:   "Ids of saved SSH keys (phron_ssh_key), installed at first boot. At least one is required.",
+				Description:   "Ids of saved SSH keys (phron_ssh_key), installed at first boot. At least one is required, except with install_media_ids (no cloud-init: the set may be empty).",
 				PlanModifiers: []planmodifier.Set{setplanmodifier.RequiresReplace()},
 			},
 			"private_network_ids": schema.SetAttribute{
@@ -207,18 +240,42 @@ func (r *serverResource) ValidateConfig(ctx context.Context, req resource.Valida
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if m.OperatingSystemID.IsUnknown() || m.CustomOSID.IsUnknown() {
+	if m.OperatingSystemID.IsUnknown() || m.CustomOSID.IsUnknown() || m.InstallMediaIDs.IsUnknown() {
 		return
 	}
-	hasOS, hasCustom := !m.OperatingSystemID.IsNull(), !m.CustomOSID.IsNull()
-	if hasOS == hasCustom {
+	hasOS, hasCustom, hasMedia := !m.OperatingSystemID.IsNull(), !m.CustomOSID.IsNull(), !m.InstallMediaIDs.IsNull()
+	if n := b2i(hasOS) + b2i(hasCustom) + b2i(hasMedia); n != 1 {
 		resp.Diagnostics.AddError("Exactly one Operating System is required",
-			"Set exactly one of operating_system_id and custom_operating_system_id.")
+			"Set exactly one of operating_system_id, custom_operating_system_id and install_media_ids.")
+	}
+	if hasMedia {
+		if n := len(m.InstallMediaIDs.Elements()); n < 1 || n > 2 {
+			resp.Diagnostics.AddAttributeError(path.Root("install_media_ids"), "One or two installer images", "install_media_ids takes one or two installer image ids.")
+		}
+		if !m.RestoreFromDiskBackupID.IsNull() && !m.RestoreFromDiskBackupID.IsUnknown() {
+			resp.Diagnostics.AddAttributeError(path.Root("install_media_ids"), "Conflicting arguments", "install_media_ids cannot be combined with restore_from_disk_backup_id.")
+		}
+		if !m.UserData.IsNull() && !m.UserData.IsUnknown() {
+			resp.Diagnostics.AddAttributeError(path.Root("user_data"), "Conflicting arguments", "user_data is refused with install_media_ids: a Server booted from an installer image has no cloud-init.")
+		}
+	}
+	if hasOS && (!m.Firmware.IsNull() || !m.TPM.IsNull()) {
+		resp.Diagnostics.AddAttributeError(path.Root("firmware"), "Not with a platform Operating System", "firmware and tpm are only for custom_operating_system_id or install_media_ids: a platform Operating System boots as its image does.")
+	}
+	if !m.RestoreFromDiskBackupID.IsNull() && (!m.Firmware.IsNull() || !m.TPM.IsNull()) {
+		resp.Diagnostics.AddAttributeError(path.Root("firmware"), "Not with a restore", "restore_from_disk_backup_id keeps the firmware and tpm of the Server the backup came from.")
 	}
 	if hasCustom && !m.RestoreFromDiskBackupID.IsNull() && !m.RestoreFromDiskBackupID.IsUnknown() {
 		resp.Diagnostics.AddAttributeError(path.Root("custom_operating_system_id"), "Conflicting arguments",
 			"custom_operating_system_id cannot be combined with restore_from_disk_backup_id.")
 	}
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // ModifyPlan marks the address attributes unknown when own_prefix changes: the
@@ -314,6 +371,13 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	m.WorkspaceID = types.StringValue(s.GetWorkspaceId())
 	m.OwnPrefix = types.BoolValue(s.GetOwnPrefix())
 	m.ScheduledDiskBackups = types.BoolValue(s.GetScheduledDiskBackupsEnrolled())
+	m.Firmware = types.StringValue(firmwareWord(s.GetFirmware()))
+	m.TPM = types.BoolValue(s.GetTpm())
+	media := make([]attr.Value, 0, len(s.GetInstallMedia()))
+	for _, im := range s.GetInstallMedia() {
+		media = append(media, types.StringValue(im.GetInstallMediaId()))
+	}
+	m.InstallMedia = types.ListValueMust(types.StringType, media)
 	// The series is empty exactly when the processor is not known yet; then
 	// the configured or previous value stays.
 	if sc := s.GetSeriesCode(); sc != "" {
@@ -391,6 +455,12 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 	if err != nil {
 		return err
 	}
+	var media []string
+	if !m.InstallMediaIDs.IsNull() && !m.InstallMediaIDs.IsUnknown() {
+		if d := m.InstallMediaIDs.ElementsAs(ctx, &media, false); d.HasError() {
+			return fmt.Errorf("reading install_media_ids: %s", d.Errors()[0].Detail())
+		}
+	}
 	requestID, err := newRequestID()
 	if err != nil {
 		return err
@@ -410,6 +480,12 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 		SeriesCode:              m.SeriesCode.ValueString(),
 		OwnPrefix:               m.OwnPrefix.ValueBool(),
 		Uplink:                  uplink,
+		InstallMediaIds:         media,
+		Firmware:                firmwareToProto(m.Firmware.ValueString()),
+	}
+	if !m.TPM.IsNull() && !m.TPM.IsUnknown() {
+		tpm := m.TPM.ValueBool()
+		req.Tpm = &tpm
 	}
 	var created *phronv1.Server
 	err = retryUnavailable(ctx, func() error {

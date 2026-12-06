@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.21.0
+
+- Install media. `phron_custom_operating_system` takes `kind` (`"disk"`, the default, or `"install_media"`: an ISO of at most 20 GiB from `bucket_object`, or a copy of another installer image), `firmware` (`"bios"`, `"uefi"` or `"uefi_secure"`) and `tpm` (a virtual TPM 2.0), all read back. `firmware` and `tpm` change in place and do not affect Servers already created; `kind` replaces the resource. A copy takes its source's `firmware` and `tpm`.
+- `phron_server` takes `install_media_ids` (one or two installer images; the Server gets an empty disk and boots the first one, has no cloud-init, so `ssh_key_ids` may be empty and `user_data` is refused), `firmware` and `tpm` (only with `custom_operating_system_id` or `install_media_ids`), and answers `install_media`, the ids of the images attached now. All three arguments are fixed at creation: changing one replaces the Server. The API attaches and detaches installer images only on a stopped Server, which this provider does not do, so `install_media_ids` is not read back and there is no attach resource: detach an image after the install in the console or through the API.
+- The `phron_custom_operating_system` and `phron_custom_operating_systems` data sources answer `kind`, `firmware` and `tpm`, and take `kind` to find installer images (without it they list disks only).
+- Requires `github.com/phron-net/api` v0.35.0.
+
 ## 0.20.0
 
 - Dedicated storage is bought in blocks, and its fee includes no storage. `phron_dedicated_storage` takes `block` (required: the key of the block to buy first) and `block_count` (optional, default 1: how many of it), and answers `reserved_bytes` (the usable bytes of every block bought, billed at the storage rate whether they are filled or not) and `blocks` (how many blocks were bought in all). A dedicated storage never grows by itself. **A configuration that creates a `phron_dedicated_storage` must now set `block`.** `block` and `block_count` are read only at the create, like `accepted_monthly_fee`: a later change updates the state and neither buys a block nor replaces the storage. An existing storage takes them into the state on the next apply (the API does not return them), without any call.

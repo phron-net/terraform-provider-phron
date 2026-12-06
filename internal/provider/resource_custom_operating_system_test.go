@@ -56,6 +56,9 @@ func (f *fakeCustomOSService) CreateCustomOperatingSystem(_ context.Context, req
 		Location:    "fsn",
 		CloudInit:   m.GetCloudInit(),
 		LoginUser:   m.GetLoginUser(),
+		Kind:        m.GetKind(),
+		Firmware:    m.GetFirmware(),
+		Tpm:         m.GetTpm(),
 		CreatedAt:   timestamppb.New(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)),
 	}
 	switch s := m.GetSource().(type) {
@@ -178,6 +181,27 @@ func TestCustomOSLifecycle(t *testing.T) {
 	applyCustomOS(&read, got.Msg.GetCustomOperatingSystem(), true)
 	if read.BucketObject.IsNull() || !read.DiskBackup.IsNull() || !read.SourceCustomOSID.IsNull() || read.Name.ValueString() != "golden-2" {
 		t.Fatalf("read mapped wrongly: %+v", read)
+	}
+}
+
+// An installer image is created with its kind, firmware and TPM, and they are read back.
+func TestCustomOSInstallMedia(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeCustomOSService()
+	r := &customOSResource{clients: newTestClients(t, fake, nil)}
+	m := testCustomOSModel()
+	m.CloudInit, m.LoginUser = types.BoolNull(), types.StringNull()
+	m.BucketObject = types.ObjectValueMust(cosBucketAttrTypes, map[string]attr.Value{"bucket": types.StringValue("isos"), "object_key": types.StringValue("win11.iso")})
+	m.Kind, m.Firmware, m.TPM = types.StringValue("install_media"), types.StringValue("uefi"), types.BoolValue(true)
+	if err := r.doCreate(ctx, m); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	got := fake.lastCreate
+	if got.GetKind() != phronv1.CustomOperatingSystemKind_CUSTOM_OPERATING_SYSTEM_KIND_INSTALL_MEDIA || got.GetFirmware() != phronv1.ServerFirmware_SERVER_FIRMWARE_UEFI || !got.GetTpm() {
+		t.Fatalf("create request: %+v", got)
+	}
+	if m.Kind.ValueString() != "install_media" || m.Firmware.ValueString() != "uefi" || !m.TPM.ValueBool() {
+		t.Fatalf("model after create: kind=%q firmware=%q tpm=%v", m.Kind.ValueString(), m.Firmware.ValueString(), m.TPM.ValueBool())
 	}
 }
 

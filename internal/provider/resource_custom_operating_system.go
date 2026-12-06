@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -15,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 
@@ -41,6 +43,9 @@ type customOSModel struct {
 	Description      types.String `tfsdk:"description"`
 	WorkspaceID      types.String `tfsdk:"workspace_id"`
 	Location         types.String `tfsdk:"location"`
+	Kind             types.String `tfsdk:"kind"`
+	Firmware         types.String `tfsdk:"firmware"`
+	TPM              types.Bool   `tfsdk:"tpm"`
 	CloudInit        types.Bool   `tfsdk:"cloud_init"`
 	LoginUser        types.String `tfsdk:"login_user"`
 	DiskBackup       types.Object `tfsdk:"disk_backup"`
@@ -80,7 +85,7 @@ func (r *customOSResource) Metadata(_ context.Context, req resource.MetadataRequ
 func (r *customOSResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "A Custom Operating System: a bootable disk saved from an on-demand disk backup, an object in one of your own Object Storage buckets, or another Custom Operating System, that Servers of its Workspace can be created from (`custom_operating_system_id` of phron_server). " +
+		Description: "A Custom Operating System: either a bootable disk (kind \"disk\", the default) saved from an on-demand disk backup, an object in one of your own Object Storage buckets, or another Custom Operating System, that Servers of its Workspace can be created from (`custom_operating_system_id` of phron_server); or an installer image (kind \"install_media\", an ISO 9660 file of at most 20 GiB in one of your own buckets) that a Server boots from to install a system onto its own empty disk (`install_media_ids` of phron_server). " +
 			"It is billed by its stored GiB for as long as it exists, from the moment the import is accepted. Creating it waits until it is ready; deleting it deletes the disk for good (Servers already created from it keep their own disks).",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -115,6 +120,26 @@ func (r *customOSResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 					stringplanmodifier.UseStateForUnknown(),
 					stringplanmodifier.RequiresReplace(),
 				},
+			},
+			"kind": schema.StringAttribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "What it holds: \"disk\" (the default) or \"install_media\". An installer image comes from `bucket_object` (an ISO) or `source_custom_operating_system_id` (a copy of another installer image, which keeps its kind); a disk backup is not a source, and cloud_init and login_user do not apply to it. Changing it replaces the resource.",
+				Validators:    []validator.String{stringvalidator.OneOf("disk", "install_media")},
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
+			},
+			"firmware": schema.StringAttribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "The firmware a Server created from it boots with: \"bios\" (the default), \"uefi\" (Secure Boot off) or \"uefi_secure\" (Secure Boot on). A system installed for UEFI, Windows 11 for one, needs a UEFI value. Changed in place; Servers already created are not affected. Not for a copy (source_custom_operating_system_id), which takes its source's.",
+				Validators:    []validator.String{stringvalidator.OneOf("bios", "uefi", "uefi_secure")},
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"tpm": schema.BoolAttribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "Whether a Server created from it has a virtual TPM 2.0, whose state is kept across stops, starts and moves (Windows 11 needs one). Defaults to false. Changed in place; Servers already created are not affected. Not for a copy, which takes its source's.",
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"cloud_init": schema.BoolAttribute{
 				Optional:      true,
@@ -205,6 +230,18 @@ func (r *customOSResource) ValidateConfig(ctx context.Context, req resource.Vali
 		resp.Diagnostics.AddError("Exactly one source is required",
 			"Set exactly one of disk_backup, bucket_object and source_custom_operating_system_id.")
 	}
+	if !m.Kind.IsUnknown() && m.Kind.ValueString() == "install_media" {
+		if !m.DiskBackup.IsNull() {
+			resp.Diagnostics.AddAttributeError(path.Root("disk_backup"), "Not a source for installer media", "An installer image comes from bucket_object or source_custom_operating_system_id, not from a disk backup.")
+		}
+		if !m.CloudInit.IsNull() && !m.CloudInit.IsUnknown() && m.CloudInit.ValueBool() || !m.LoginUser.IsNull() && !m.LoginUser.IsUnknown() && m.LoginUser.ValueString() != "" {
+			resp.Diagnostics.AddError("cloud_init and login_user do not apply", "An installer image has no cloud-init and no login user.")
+		}
+		return
+	}
+	if !m.SourceCustomOSID.IsNull() && !m.SourceCustomOSID.IsUnknown() && (!m.Firmware.IsNull() || !m.TPM.IsNull()) {
+		resp.Diagnostics.AddError("firmware and tpm are taken from the source", "A copy of a Custom Operating System takes its source's firmware and tpm: leave them out, and change them on the copy afterwards.")
+	}
 	if m.SourceCustomOSID.IsNull() && !m.CloudInit.IsUnknown() && m.CloudInit.ValueBool() && !m.LoginUser.IsUnknown() && m.LoginUser.ValueString() == "" {
 		resp.Diagnostics.AddAttributeError(path.Root("login_user"), "login_user is required", "login_user is required when cloud_init is true.")
 	}
@@ -240,6 +277,36 @@ func createTimeout(o types.Object) (time.Duration, error) {
 	return d, nil
 }
 
+func customOSKindToProto(s string) phronv1.CustomOperatingSystemKind {
+	switch s {
+	case "disk":
+		return phronv1.CustomOperatingSystemKind_CUSTOM_OPERATING_SYSTEM_KIND_DISK
+	case "install_media":
+		return phronv1.CustomOperatingSystemKind_CUSTOM_OPERATING_SYSTEM_KIND_INSTALL_MEDIA
+	}
+	return phronv1.CustomOperatingSystemKind_CUSTOM_OPERATING_SYSTEM_KIND_UNSPECIFIED
+}
+
+func firmwareToProto(s string) phronv1.ServerFirmware {
+	switch s {
+	case "bios":
+		return phronv1.ServerFirmware_SERVER_FIRMWARE_BIOS
+	case "uefi":
+		return phronv1.ServerFirmware_SERVER_FIRMWARE_UEFI
+	case "uefi_secure":
+		return phronv1.ServerFirmware_SERVER_FIRMWARE_UEFI_SECURE
+	}
+	return phronv1.ServerFirmware_SERVER_FIRMWARE_UNSPECIFIED
+}
+
+// firmwareWord is the configuration word of a firmware; "" for UNSPECIFIED (a Server of a platform Operating System).
+func firmwareWord(f phronv1.ServerFirmware) string {
+	if f == phronv1.ServerFirmware_SERVER_FIRMWARE_UNSPECIFIED {
+		return ""
+	}
+	return enumWord("SERVER_FIRMWARE_", f.String())
+}
+
 func customOSStateWord(s phronv1.CustomOperatingSystemState) string {
 	return enumWord("CUSTOM_OPERATING_SYSTEM_STATE_", s.String())
 }
@@ -253,6 +320,9 @@ func applyCustomOS(m *customOSModel, c *phronv1.CustomOperatingSystem, full bool
 	m.FailureReason = types.StringValue(c.GetFailureReason())
 	m.SizeBytes = types.Int64Value(c.GetSizeBytes())
 	m.MinDiskGiB = types.Int64Value(int64(c.GetMinDiskGib()))
+	m.Kind = types.StringValue(enumWord("CUSTOM_OPERATING_SYSTEM_KIND_", c.GetKind().String()))
+	m.Firmware = types.StringValue(firmwareWord(c.GetFirmware()))
+	m.TPM = types.BoolValue(c.GetTpm())
 	m.WorkspaceID = types.StringValue(c.GetWorkspaceId())
 	m.Location = types.StringValue(c.GetLocation())
 	if ts := c.GetCreatedAt(); ts != nil {
@@ -295,6 +365,9 @@ func (m *customOSModel) createRequest(ctx context.Context, requestID string) (*p
 		Location:    m.Location.ValueString(),
 		CloudInit:   m.CloudInit.ValueBool(),
 		LoginUser:   m.LoginUser.ValueString(),
+		Kind:        customOSKindToProto(m.Kind.ValueString()),
+		Firmware:    firmwareToProto(m.Firmware.ValueString()),
+		Tpm:         m.TPM.ValueBool(),
 	}
 	switch {
 	case !m.DiskBackup.IsNull() && !m.DiskBackup.IsUnknown():
@@ -425,6 +498,15 @@ func fillUnknownCustomOS(m *customOSModel) {
 	if m.Location.IsUnknown() {
 		m.Location = types.StringValue("")
 	}
+	if m.Kind.IsUnknown() {
+		m.Kind = types.StringValue("")
+	}
+	if m.Firmware.IsUnknown() {
+		m.Firmware = types.StringValue("")
+	}
+	if m.TPM.IsUnknown() {
+		m.TPM = types.BoolValue(false)
+	}
 }
 
 func (r *customOSResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -460,13 +542,23 @@ func (r *customOSResource) Update(ctx context.Context, req resource.UpdateReques
 	}
 	plan.ID = prior.ID
 	name, desc, ci, user := plan.Name.ValueString(), plan.Description.ValueString(), plan.CloudInit.ValueBool(), plan.LoginUser.ValueString()
-	res, err := r.clients.Server.UpdateCustomOperatingSystem(ctx, connect.NewRequest(&phronv1.UpdateCustomOperatingSystemRequest{
+	upd := &phronv1.UpdateCustomOperatingSystemRequest{
 		CustomOperatingSystemId: prior.ID.ValueString(),
 		Name:                    &name,
 		Description:             &desc,
-		CloudInit:               &ci,
-		LoginUser:               &user,
-	}))
+	}
+	// An installer image has no cloud-init and no login user.
+	if prior.Kind.ValueString() != "install_media" {
+		upd.CloudInit, upd.LoginUser = &ci, &user
+	}
+	if fw := firmwareToProto(plan.Firmware.ValueString()); fw != phronv1.ServerFirmware_SERVER_FIRMWARE_UNSPECIFIED && plan.Firmware.ValueString() != prior.Firmware.ValueString() {
+		upd.Firmware = &fw
+	}
+	if !plan.TPM.IsUnknown() && !plan.TPM.IsNull() && plan.TPM.ValueBool() != prior.TPM.ValueBool() {
+		tpm := plan.TPM.ValueBool()
+		upd.Tpm = &tpm
+	}
+	res, err := r.clients.Server.UpdateCustomOperatingSystem(ctx, connect.NewRequest(upd))
 	if err != nil {
 		addErr(&resp.Diagnostics, "Updating the Custom Operating System failed", err)
 		return
