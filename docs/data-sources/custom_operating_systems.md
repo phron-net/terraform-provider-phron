@@ -21,6 +21,7 @@ data "phron_custom_operating_systems" "all" {}
 
 ### Optional
 
+- `kind` (String) Only this kind: "disk" or "install_media". Empty lists disks only.
 - `workspace_id` (String) Only this Workspace's; empty means every Workspace of the Organization.
 
 ### Read-Only
@@ -39,7 +40,9 @@ Read-Only:
 - `description` (String) The description.
 - `disk_backup` (Attributes) The source, when it is an on-demand disk backup. (see [below for nested schema](#nestedatt--custom_operating_systems--disk_backup))
 - `failure_reason` (String) Why the import failed; empty unless the state is "failed".
+- `firmware` (String) The firmware a Server created from it boots with: "bios", "uefi" or "uefi_secure".
 - `id` (String) The Custom Operating System id, as phron_server takes it in `custom_operating_system_id`.
+- `kind` (String) "disk" or "install_media".
 - `location` (String) The Location id it is stored in.
 - `login_user` (String) The user the SSH keys are installed for when cloud_init is true.
 - `min_disk_gib` (Number) The smallest disk, in GiB, a Server created from it can have.
@@ -47,6 +50,7 @@ Read-Only:
 - `size_bytes` (Number) The disk's size in bytes; zero until the import knows it.
 - `source_custom_operating_system_id` (String) The source, when it is a copy of another Custom Operating System.
 - `state` (String) "importing", "ready" or "failed".
+- `tpm` (Boolean) Whether a Server created from it has a virtual TPM 2.0.
 - `workspace_id` (String) The Workspace it belongs to.
 
 <a id="nestedatt--custom_operating_systems--bucket_object"></a>

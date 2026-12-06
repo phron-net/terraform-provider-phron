@@ -24,6 +24,7 @@ data "phron_custom_operating_system" "golden" {
 ### Optional
 
 - `id` (String) The Custom Operating System id. Set either id, or name (with workspace_id).
+- `kind` (String) "disk" or "install_media". With name: only this kind is searched (empty means "disk"; ask for "install_media" to find an installer image by name). With id: it is the kind found.
 - `name` (String) Find it by this exact name, within workspace_id (or the whole Organization when that is empty). It is an error when no Custom Operating System, or more than one, has the name.
 - `workspace_id` (String) With name: only this Workspace's. Empty means every Workspace of the Organization.
 
@@ -35,12 +36,14 @@ data "phron_custom_operating_system" "golden" {
 - `description` (String) The description.
 - `disk_backup` (Attributes) The source, when it is an on-demand disk backup. (see [below for nested schema](#nestedatt--disk_backup))
 - `failure_reason` (String) Why the import failed; empty unless the state is "failed".
+- `firmware` (String) The firmware a Server created from it boots with: "bios", "uefi" or "uefi_secure".
 - `location` (String) The Location id it is stored in.
 - `login_user` (String) The user the SSH keys are installed for when cloud_init is true.
 - `min_disk_gib` (Number) The smallest disk, in GiB, a Server created from it can have.
 - `size_bytes` (Number) The disk's size in bytes; zero until the import knows it.
 - `source_custom_operating_system_id` (String) The source, when it is a copy of another Custom Operating System.
 - `state` (String) "importing", "ready" or "failed".
+- `tpm` (Boolean) Whether a Server created from it has a virtual TPM 2.0.
 
 <a id="nestedatt--bucket_object"></a>
 ### Nested Schema for `bucket_object`
