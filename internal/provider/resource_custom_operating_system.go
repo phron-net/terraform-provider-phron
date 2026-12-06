@@ -152,7 +152,7 @@ func (r *customOSResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"cloud_init": schema.BoolAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "Whether the system runs cloud-init, so the platform's first-boot part (SSH keys, hostname, network) can be applied. Without it a Server boots the disk as it is, with no SSH key installed. Defaults to false, except for a copy of another Custom Operating System (source_custom_operating_system_id), which inherits it from its source and ignores a value set here. Changed in place.",
+				Description:   "Whether the system runs cloud-init, so the platform's first-boot part (SSH keys, hostname, guest agent) is joined with the Server's user_data. Without it a Server boots the disk as it is, with no SSH key installed, and gets its user_data exactly as given and its network settings in the NoCloud format, for the system to apply itself (Talos does). Defaults to false, except for a copy of another Custom Operating System (source_custom_operating_system_id), which inherits it from its source and ignores a value set here. Changed in place.",
 				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"login_user": schema.StringAttribute{
