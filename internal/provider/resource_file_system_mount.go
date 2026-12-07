@@ -51,7 +51,8 @@ func (r *fileSystemMountResource) Schema(_ context.Context, _ resource.SchemaReq
 		Description: "A Mount: a Phron File System (`phron_file_system`) attached to one Server at a path. The Server mounts the File System at its next start, " +
 			"and Phron installs and keeps running the client that does it. The Server must be in the File System's Workspace and Location, and it must be **stopped** " +
 			"to attach and to detach: this provider does not stop a Server for you, so stop it first (in the console, or with the API's `StopServer`), or the apply is refused. " +
-			"Attaching the Server also attaches it to the File System's Private Network, which counts against the Server's limit of networks.",
+			"Attaching the Server also attaches it to the File System's Private Network, which counts against the Server's limit of networks. " +
+			"Destroying the Mount takes the Server off that network again, so the File System can then be destroyed.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -184,20 +185,19 @@ func (r *fileSystemMountResource) Update(_ context.Context, _ resource.UpdateReq
 		"Every argument of phron_file_system_mount replaces the Mount. Report this as a provider bug.")
 }
 
-// Delete detaches the Mount and waits until it has left the File System, so that destroying the File System that
-// follows is not refused for a Mount still in place. The Server must be stopped (the API refuses otherwise).
+// Delete detaches the Mount and waits until it has left the File System, then takes the Server off the File System's
+// Private Network: the Mount attached the Server to it, the API keeps that until the customer detaches it, and the
+// File System cannot be deleted while a Server is on its network. So destroying the Mount, then the File System, is a
+// plain destroy. The Server must be stopped (the API refuses otherwise).
 func (r *fileSystemMountResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var m fileSystemMountModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	id, fsID := m.ID.ValueString(), m.FileSystemID.ValueString()
+	id, fsID, serverID := m.ID.ValueString(), m.FileSystemID.ValueString(), m.ServerID.ValueString()
 	_, err := r.clients.FileSystem.DetachMount(ctx, connect.NewRequest(&phronv1.DetachMountRequest{MountId: id}))
-	if isNotFound(err) {
-		return
-	}
-	if err != nil {
+	if err != nil && !isNotFound(err) {
 		addErr(&resp.Diagnostics, "Detaching the File System from the Server failed", err)
 		return
 	}
@@ -213,6 +213,23 @@ func (r *fileSystemMountResource) Delete(ctx context.Context, req resource.Delet
 	})
 	if err != nil {
 		addErr(&resp.Diagnostics, "Waiting for the Mount to be detached failed", err)
+		return
+	}
+	fs, err := r.clients.FileSystem.GetFileSystem(ctx, connect.NewRequest(&phronv1.GetFileSystemRequest{FileSystemId: fsID}))
+	if isNotFound(err) {
+		// The File System is gone already, so nothing holds the Server on its network.
+		return
+	}
+	if err != nil {
+		addErr(&resp.Diagnostics, "Reading the File System failed", err)
+		return
+	}
+	_, err = r.clients.Server.DetachServerFromPrivateNetwork(ctx, connect.NewRequest(&phronv1.DetachServerFromPrivateNetworkRequest{
+		PrivateNetworkId: fs.Msg.GetFileSystem().GetPrivateNetworkId(),
+		ServerId:         serverID,
+	}))
+	if err != nil && !isNotFound(err) {
+		addErr(&resp.Diagnostics, "Detaching the Server from the File System's Private Network failed", err)
 	}
 }
 
