@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
@@ -39,6 +41,41 @@ type fileSystemMountModel struct {
 	Path         types.String `tfsdk:"path"`
 	State        types.String `tfsdk:"state"`
 	CreatedAt    types.String `tfsdk:"created_at"`
+}
+
+// validMountPath reports whether a mount path is one the API keeps as it is written: absolute, of letters, digits and
+// . _ - /, at most 200 characters, with no spaces around it and no trailing slash (the API trims the last two).
+func validMountPath(p string) bool {
+	if !strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/") || p != strings.TrimSpace(p) || len(p) > 200 {
+		return false
+	}
+	for _, c := range p {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-' || c == '/') {
+			return false
+		}
+	}
+	return true
+}
+
+// mountPathValidator rejects a path validMountPath refuses.
+type mountPathValidator struct{}
+
+func (mountPathValidator) Description(context.Context) string {
+	return "an absolute path of letters, digits and . _ - / (at most 200 characters), with no trailing slash"
+}
+
+func (v mountPathValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (mountPathValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if p := req.ConfigValue.ValueString(); !validMountPath(p) {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid path",
+			fmt.Sprintf("path is %q. It must be an absolute path of letters, digits and . _ - / with no spaces around it and no trailing slash, such as /srv/shared. Leave path out for the default /mnt/<name>.", p))
+	}
 }
 
 func (r *fileSystemMountResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -72,7 +109,8 @@ func (r *fileSystemMountResource) Schema(_ context.Context, _ resource.SchemaReq
 			"path": schema.StringAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "The absolute path in the Server where the File System appears. Empty means `/mnt/<the File System's name>`. Changing it replaces the Mount.",
+				Description:   "The absolute path in the Server where the File System appears, such as `/srv/shared`. Leave it out for `/mnt/<the File System's name>`. Changing it replaces the Mount.",
+				Validators:    []validator.String{mountPathValidator{}},
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
 			},
 			"state": schema.StringAttribute{
@@ -104,11 +142,7 @@ func applyFileSystemMount(m *fileSystemMountModel, mt *phronv1.Mount) {
 	m.ServerID = types.StringValue(mt.GetServerId())
 	m.Path = types.StringValue(mt.GetPath())
 	m.State = types.StringValue(enumWord("MOUNT_STATE_", mt.GetState().String()))
-	if ts := mt.GetCreatedAt(); ts != nil {
-		m.CreatedAt = types.StringValue(ts.AsTime().UTC().Format(time.RFC3339))
-	} else {
-		m.CreatedAt = types.StringValue("")
-	}
+	m.CreatedAt = types.StringValue(rfc3339(mt.GetCreatedAt()))
 }
 
 // findFileSystemMount returns the Mount of the File System with the given id, or nil when it is not there.
@@ -125,14 +159,9 @@ func (r *fileSystemMountResource) findFileSystemMount(ctx context.Context, fileS
 	return nil, nil
 }
 
-func (r *fileSystemMountResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
-	var m fileSystemMountModel
-	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-	// AttachMount is idempotent for a Server that already holds this File System at this path, so a retry after a
-	// lost answer cannot make a second Mount.
+// doCreate attaches the File System to the Server. AttachMount is idempotent for a Server that already holds this
+// File System at this path, so a retry after a lost answer cannot make a second Mount.
+func (r *fileSystemMountResource) doCreate(ctx context.Context, m *fileSystemMountModel) error {
 	var attached *phronv1.Mount
 	err := retryUnavailable(ctx, func() error {
 		res, err := r.clients.FileSystem.AttachMount(ctx, connect.NewRequest(&phronv1.AttachMountRequest{
@@ -147,11 +176,39 @@ func (r *fileSystemMountResource) Create(ctx context.Context, req resource.Creat
 		return nil
 	})
 	if err != nil {
+		return err
+	}
+	applyFileSystemMount(m, attached)
+	return nil
+}
+
+func (r *fileSystemMountResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var m fileSystemMountModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.doCreate(ctx, &m); err != nil {
 		addErr(&resp.Diagnostics, "Attaching the File System to the Server failed", err)
 		return
 	}
-	applyFileSystemMount(&m, attached)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+// doRead refreshes the model from the API. gone is true when the Mount is no longer there, or is being detached.
+func (r *fileSystemMountResource) doRead(ctx context.Context, m *fileSystemMountModel) (gone bool, err error) {
+	mt, err := r.findFileSystemMount(ctx, m.FileSystemID.ValueString(), m.ID.ValueString())
+	if isNotFound(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if mt == nil || mt.GetState() == phronv1.MountState_MOUNT_STATE_DETACHING {
+		return true, nil
+	}
+	applyFileSystemMount(m, mt)
+	return false, nil
 }
 
 func (r *fileSystemMountResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -160,21 +217,15 @@ func (r *fileSystemMountResource) Read(ctx context.Context, req resource.ReadReq
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	mt, err := r.findFileSystemMount(ctx, m.FileSystemID.ValueString(), m.ID.ValueString())
-	if isNotFound(err) {
-		resp.State.RemoveResource(ctx)
-		return
-	}
+	gone, err := r.doRead(ctx, &m)
 	if err != nil {
 		addErr(&resp.Diagnostics, "Reading the Mount failed", err)
 		return
 	}
-	// A Mount that is gone, or is being detached, is no longer part of the configuration's state.
-	if mt == nil || mt.GetState() == phronv1.MountState_MOUNT_STATE_DETACHING {
+	if gone {
 		resp.State.RemoveResource(ctx)
 		return
 	}
-	applyFileSystemMount(&m, mt)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
@@ -185,21 +236,15 @@ func (r *fileSystemMountResource) Update(_ context.Context, _ resource.UpdateReq
 		"Every argument of phron_file_system_mount replaces the Mount. Report this as a provider bug.")
 }
 
-// Delete detaches the Mount and waits until it has left the File System, then takes the Server off the File System's
-// Private Network: the Mount attached the Server to it, the API keeps that until the customer detaches it, and the
-// File System cannot be deleted while a Server is on its network. So destroying the Mount, then the File System, is a
-// plain destroy. The Server must be stopped (the API refuses otherwise).
-func (r *fileSystemMountResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
-	var m fileSystemMountModel
-	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
+// doDelete detaches the Mount and waits until it has left the File System. Then it takes the Server off the File
+// System's Private Network: the Mount attached the Server to it, the API keeps that until the customer detaches it,
+// and the File System cannot be deleted while a Server is on its network. So destroying the Mount, then the File
+// System, is a plain destroy. The Server must be stopped (the API refuses otherwise).
+func (r *fileSystemMountResource) doDelete(ctx context.Context, m *fileSystemMountModel) error {
 	id, fsID, serverID := m.ID.ValueString(), m.FileSystemID.ValueString(), m.ServerID.ValueString()
 	_, err := r.clients.FileSystem.DetachMount(ctx, connect.NewRequest(&phronv1.DetachMountRequest{MountId: id}))
 	if err != nil && !isNotFound(err) {
-		addErr(&resp.Diagnostics, "Detaching the File System from the Server failed", err)
-		return
+		return err
 	}
 	err = pollUntil(ctx, "the Mount to leave the File System", fileSystemMountDetachTimeout, func(ctx context.Context) (bool, error) {
 		mt, err := r.findFileSystemMount(ctx, fsID, id)
@@ -212,34 +257,53 @@ func (r *fileSystemMountResource) Delete(ctx context.Context, req resource.Delet
 		return mt == nil, nil
 	})
 	if err != nil {
-		addErr(&resp.Diagnostics, "Waiting for the Mount to be detached failed", err)
-		return
+		return err
 	}
-	fs, err := r.clients.FileSystem.GetFileSystem(ctx, connect.NewRequest(&phronv1.GetFileSystemRequest{FileSystemId: fsID}))
+	fs, err := getFileSystem(ctx, r.clients, fsID)
 	if isNotFound(err) {
 		// The File System is gone already, so nothing holds the Server on its network.
-		return
+		return nil
 	}
 	if err != nil {
-		addErr(&resp.Diagnostics, "Reading the File System failed", err)
-		return
+		return err
 	}
 	_, err = r.clients.Server.DetachServerFromPrivateNetwork(ctx, connect.NewRequest(&phronv1.DetachServerFromPrivateNetworkRequest{
-		PrivateNetworkId: fs.Msg.GetFileSystem().GetPrivateNetworkId(),
+		PrivateNetworkId: fs.GetPrivateNetworkId(),
 		ServerId:         serverID,
 	}))
-	if err != nil && !isNotFound(err) {
-		addErr(&resp.Diagnostics, "Detaching the Server from the File System's Private Network failed", err)
+	if isNotFound(err) {
+		return nil
 	}
+	return err
+}
+
+func (r *fileSystemMountResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var m fileSystemMountModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.doDelete(ctx, &m); err != nil {
+		addErr(&resp.Diagnostics, "Removing the Mount failed", err)
+	}
+}
+
+// parseMountImportID splits the import id "<file system id>/<mount id>".
+func parseMountImportID(id string) (fileSystemID, mountID string, err error) {
+	fsID, mountID, ok := strings.Cut(id, "/")
+	if !ok || fsID == "" || mountID == "" {
+		return "", "", fmt.Errorf("use <file system id>/<mount id>")
+	}
+	return fsID, mountID, nil
 }
 
 // ImportState imports a Mount by "<file system id>/<mount id>", as in
 // `terraform import phron_file_system_mount.x <file system id>/<mount id>`. The Mount is listed under its File System.
 func (r *fileSystemMountResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	fsID, mountID, ok := strings.Cut(req.ID, "/")
-	if !ok || fsID == "" || mountID == "" {
+	fsID, mountID, err := parseMountImportID(req.ID)
+	if err != nil {
 		resp.Diagnostics.AddError("Invalid import ID",
-			"Use <file system id>/<mount id>, as in `terraform import phron_file_system_mount.x <file system id>/<mount id>`.")
+			fmt.Sprintf("%s, as in `terraform import phron_file_system_mount.x <file system id>/<mount id>`.", err))
 		return
 	}
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("file_system_id"), fsID)...)

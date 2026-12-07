@@ -54,6 +54,8 @@ terraform init && terraform apply
 | `phron_storage_key` | A Storage Access Key. |
 | `phron_dedicated_storage` | Dedicated Object Storage: the Organization's own storage in one Location, with its own endpoint. Bought in blocks: a monthly fee with no storage in it, and the reserved bytes of the blocks billed whether they are filled or not. |
 | `phron_dedicated_storage_blocks` | A purchase of more blocks for an existing dedicated storage (it never grows by itself). A bought block cannot be returned: destroying the resource only forgets the purchase. |
+| `phron_file_system` | A File System: one shared file tree over an existing bucket, with a reserved cache. Create waits until it is active; a cache-size change resizes it in place; destroy removes the cache and keeps the bucket and its objects. |
+| `phron_file_system_mount` | A File System attached to a stopped Server at a path (`/mnt/<name>` by default). Destroying it takes the Server off the File System's network. |
 | `data.phron_custom_operating_system` | One Custom Operating System, by id or name. |
 | `data.phron_custom_operating_systems` | The Custom Operating Systems of the Organization. |
 | `data.phron_locations` | Locations a Server can live in. |

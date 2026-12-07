@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -14,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
 )
@@ -24,8 +26,15 @@ var (
 	_ resource.ResourceWithImportState = (*fileSystemResource)(nil)
 )
 
-// Waits of the File System resource. A create builds the cluster behind it (its masters, its workers and the first
-// Mount of the bucket), which takes minutes; a delete removes that cluster.
+// The cache sizes the platform sells, in GiB: minCacheGiB to maxCacheGiB in steps of cacheStepGiB, and fullCacheGiB.
+const (
+	minCacheGiB  = 50
+	maxCacheGiB  = 2040
+	cacheStepGiB = 10
+	fullCacheGiB = 2048
+)
+
+// Waits of the File System resource. A create builds the File System's storage, which takes minutes; a delete removes it.
 var (
 	fileSystemCreateTimeout = 45 * time.Minute
 	fileSystemResizeTimeout = 30 * time.Minute
@@ -55,11 +64,11 @@ type fileSystemModel struct {
 	CreatedAt        types.String `tfsdk:"created_at"`
 }
 
-// cacheSizeValidator accepts the cache sizes the platform sells: 50 to 2040 GiB in steps of 10, and 2048 GiB.
+// cacheSizeValidator accepts the cache sizes the platform sells.
 type cacheSizeValidator struct{}
 
 func (cacheSizeValidator) Description(context.Context) string {
-	return "a cache of 50 to 2040 GiB in steps of 10, or 2048 GiB"
+	return fmt.Sprintf("a cache of %d to %d GiB in steps of %d, or %d GiB", minCacheGiB, maxCacheGiB, cacheStepGiB, fullCacheGiB)
 }
 
 func (v cacheSizeValidator) MarkdownDescription(ctx context.Context) string {
@@ -72,13 +81,35 @@ func (cacheSizeValidator) ValidateInt64(_ context.Context, req validator.Int64Re
 	}
 	if n := req.ConfigValue.ValueInt64(); !validCacheSizeGiB(n) {
 		resp.Diagnostics.AddAttributeError(req.Path, "Invalid cache size",
-			fmt.Sprintf("cache_size_gib is %d. It must be 50 to 2040 GiB in steps of 10, or 2048 GiB.", n))
+			fmt.Sprintf("cache_size_gib is %d. It must be %d to %d GiB in steps of %d, or %d GiB.", n, minCacheGiB, maxCacheGiB, cacheStepGiB, fullCacheGiB))
 	}
 }
 
 // validCacheSizeGiB reports whether a cache size is one the platform sells.
 func validCacheSizeGiB(n int64) bool {
-	return n == 2048 || (n >= 50 && n <= 2040 && n%10 == 0)
+	return n == fullCacheGiB || (n >= minCacheGiB && n <= maxCacheGiB && n%cacheStepGiB == 0)
+}
+
+// trimmedString accepts a value the API keeps as it is written: it trims a name and a path, so a value with spaces
+// around it would come back different from the configuration.
+type trimmedString struct{}
+
+func (trimmedString) Description(context.Context) string {
+	return "without spaces around it"
+}
+
+func (v trimmedString) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (trimmedString) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if s := req.ConfigValue.ValueString(); s != strings.TrimSpace(s) {
+		resp.Diagnostics.AddAttributeError(req.Path, "Spaces around the value",
+			fmt.Sprintf("%q has spaces around it. The API trims them, so the state would differ from the configuration; remove the spaces.", s))
+	}
 }
 
 func (r *fileSystemResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -88,11 +119,11 @@ func (r *fileSystemResource) Metadata(_ context.Context, req resource.MetadataRe
 func (r *fileSystemResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose " +
-			"(`phron_file_system_mount`). It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. " +
+		Description: "A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (`phron_file_system_mount`). " +
+			"It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. " +
 			"The reserved cache is billed by the hour whether it is full or not, and operations above a monthly allowance are billed too; the bucket is billed by Object Storage. " +
-			"Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects; it is refused while files are not yet copied to the bucket, " +
-			"so wait until they are copied.",
+			"Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects; the API refuses it while files are not yet copied to the bucket, so wait until they are. " +
+			"A Workspace holds up to 10 File Systems and a File System up to 64 Mounts. Objects uploaded straight to the bucket with S3 appear in the File System only after the bucket is read again, which the console's \"Read the bucket again\" button does.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -101,8 +132,8 @@ func (r *fileSystemResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			},
 			"name": schema.StringAttribute{
 				Required:      true,
-				Description:   "The name, 1 to 63 characters, unique among the Workspace's File Systems. The default mount path is `/mnt/<name>`. Changing it replaces the File System.",
-				Validators:    []validator.String{stringvalidator.LengthBetween(1, 63)},
+				Description:   "The name, 1 to 63 characters, unique among the Workspace's File Systems, without spaces around it. The default mount path is `/mnt/<name>`. Changing it replaces the File System.",
+				Validators:    []validator.String{stringvalidator.LengthBetween(1, 63), trimmedString{}},
 				PlanModifiers: replace,
 			},
 			"workspace_id": schema.StringAttribute{
@@ -117,14 +148,17 @@ func (r *fileSystemResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				PlanModifiers: replace,
 			},
 			"bucket": schema.StringAttribute{
-				Required:      true,
-				Description:   "The full name (`phron_storage_bucket.full_name`) of an existing bucket of the Organization's Object Storage in this Workspace and Location. One bucket serves one File System at a time. The bucket and its objects are kept when the File System is destroyed. Changing it replaces the File System.",
+				Required: true,
+				Description: "The full name (`phron_storage_bucket.full_name`) of an existing bucket of the Organization's Object Storage in this Workspace and Location. One bucket serves one File System at a time. " +
+					"Phron turns versioning on in the bucket and expires its noncurrent versions after 7 days when the File System is created. The bucket and its objects are kept when the File System is destroyed. Changing it replaces the File System.",
 				PlanModifiers: replace,
 			},
 			"cache_size_gib": schema.Int64Attribute{
-				Required:    true,
-				Description: "The reserved cache in GiB: 50 to 2040 in steps of 10, or 2048. It is billed by the hour whether it is full or not. Changing it resizes the File System in place, and Mounted Servers keep working; a shrink is refused when the files in the cache would not fit the smaller size.",
-				Validators:  []validator.Int64{cacheSizeValidator{}},
+				Required: true,
+				Description: fmt.Sprintf("The reserved cache in GiB: %d to %d in steps of %d, or %d. It is billed by the hour whether it is full or not. "+
+					"Changing it resizes the File System in place, and Mounted Servers keep working; a shrink is refused when the files in the cache would not fit the smaller size.",
+					minCacheGiB, maxCacheGiB, cacheStepGiB, fullCacheGiB),
+				Validators: []validator.Int64{cacheSizeValidator{}},
 			},
 			"state": schema.StringAttribute{
 				Computed:    true,
@@ -171,7 +205,15 @@ func (r *fileSystemResource) Configure(_ context.Context, req resource.Configure
 	r.clients = c
 }
 
-// applyFileSystem copies what the API reports into the model. Every computed attribute is set from it.
+// rfc3339 renders a timestamp as RFC 3339 in UTC; an unset one is "".
+func rfc3339(ts *timestamppb.Timestamp) string {
+	if ts == nil {
+		return ""
+	}
+	return ts.AsTime().UTC().Format(time.RFC3339)
+}
+
+// applyFileSystem copies what the API reports into the model.
 func applyFileSystem(m *fileSystemModel, fs *phronv1.FileSystem) {
 	m.ID = types.StringValue(fs.GetId())
 	m.Name = types.StringValue(fs.GetName())
@@ -185,11 +227,7 @@ func applyFileSystem(m *fileSystemModel, fs *phronv1.FileSystem) {
 	m.StorageKeyID = types.StringValue(fs.GetStorageKeyId())
 	m.Currency = types.StringValue(fs.GetPrice().GetCurrency())
 	m.HourlyPrice = types.StringValue(fs.GetPrice().GetHourlyPrice())
-	if ts := fs.GetCreatedAt(); ts != nil {
-		m.CreatedAt = types.StringValue(ts.AsTime().UTC().Format(time.RFC3339))
-	} else {
-		m.CreatedAt = types.StringValue("")
-	}
+	m.CreatedAt = types.StringValue(rfc3339(fs.GetCreatedAt()))
 }
 
 // fileSystemGone reports whether a File System is on its way out of the account: it is being deleted, or building
@@ -200,8 +238,8 @@ func fileSystemGone(fs *phronv1.FileSystem) bool {
 		fs.GetState() == phronv1.FileSystemState_FILE_SYSTEM_STATE_FAILED
 }
 
-// stateReason is the state reason the API gave, or a plain sentence when it gave none.
-func stateReason(fs *phronv1.FileSystem) string {
+// reasonOrDefault is the state reason the API gave, or a plain sentence when it gave none.
+func reasonOrDefault(fs *phronv1.FileSystem) string {
 	if r := fs.GetStateReason(); r != "" {
 		return r
 	}
@@ -218,14 +256,14 @@ func fileSystemSettled(fs *phronv1.FileSystem) (bool, error) {
 	case phronv1.FileSystemState_FILE_SYSTEM_STATE_FAILED,
 		phronv1.FileSystemState_FILE_SYSTEM_STATE_STOPPED,
 		phronv1.FileSystemState_FILE_SYSTEM_STATE_DELETING:
-		return false, fmt.Errorf("the File System is %s: %s", enumWord("FILE_SYSTEM_STATE_", fs.GetState().String()), stateReason(fs))
+		return false, fmt.Errorf("the File System is %s: %s", enumWord("FILE_SYSTEM_STATE_", fs.GetState().String()), reasonOrDefault(fs))
 	}
 	return false, nil
 }
 
 // getFileSystem reads one File System.
-func (r *fileSystemResource) getFileSystem(ctx context.Context, id string) (*phronv1.FileSystem, error) {
-	res, err := r.clients.FileSystem.GetFileSystem(ctx, connect.NewRequest(&phronv1.GetFileSystemRequest{FileSystemId: id}))
+func getFileSystem(ctx context.Context, c *Clients, id string) (*phronv1.FileSystem, error) {
+	res, err := c.FileSystem.GetFileSystem(ctx, connect.NewRequest(&phronv1.GetFileSystemRequest{FileSystemId: id}))
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +275,7 @@ func (r *fileSystemResource) getFileSystem(ctx context.Context, id string) (*phr
 func (r *fileSystemResource) waitFileSystem(ctx context.Context, id, what string, timeout time.Duration, done func(*phronv1.FileSystem) (bool, error)) (*phronv1.FileSystem, error) {
 	var last *phronv1.FileSystem
 	err := pollUntil(ctx, what, timeout, func(ctx context.Context) (bool, error) {
-		fs, err := r.getFileSystem(ctx, id)
+		fs, err := getFileSystem(ctx, r.clients, id)
 		if err != nil {
 			return false, err
 		}
@@ -247,17 +285,12 @@ func (r *fileSystemResource) waitFileSystem(ctx context.Context, id, what string
 	return last, err
 }
 
-// fileSystemQuote asks the price of a cache size (or of a resize of fileSystemID, when it is set) and fails when that
-// size cannot be had now. The price it returns is the one the create or the resize accepts.
-func (r *fileSystemResource) fileSystemQuote(ctx context.Context, workspaceID, location string, sizeGiB int64, fileSystemID string) (*phronv1.FileSystemPrice, error) {
+// quoteFileSystem asks the price of a cache size, for a create (req names the Workspace and Location) or a resize
+// (req names the File System). It fails when that size cannot be had now.
+func (r *fileSystemResource) quoteFileSystem(ctx context.Context, req *phronv1.QuoteFileSystemRequest) (*phronv1.FileSystemPrice, error) {
 	var res *phronv1.QuoteFileSystemResponse
 	err := retryUnavailable(ctx, func() error {
-		out, err := r.clients.FileSystem.QuoteFileSystem(ctx, connect.NewRequest(&phronv1.QuoteFileSystemRequest{
-			WorkspaceId:  workspaceID,
-			Location:     location,
-			CacheSizeGib: int32(sizeGiB),
-			FileSystemId: fileSystemID,
-		}))
+		out, err := r.clients.FileSystem.QuoteFileSystem(ctx, connect.NewRequest(req))
 		if err != nil {
 			return err
 		}
@@ -268,13 +301,23 @@ func (r *fileSystemResource) fileSystemQuote(ctx context.Context, workspaceID, l
 		return nil, err
 	}
 	if !res.GetAvailable() {
-		return nil, fmt.Errorf("a %d GiB cache cannot be had now: %s", sizeGiB, res.GetUnavailableReason())
+		reason := res.GetUnavailableReason()
+		if reason == "" {
+			reason = "the API gave no reason"
+		}
+		return nil, fmt.Errorf("a %d GiB cache cannot be had now: %s", req.GetCacheSizeGib(), reason)
 	}
 	return res.GetPrice(), nil
 }
 
+// doCreate makes the File System and waits until it is active. The id is in the model from the moment the API
+// answers, so a failed wait leaves the File System tainted rather than orphaned.
 func (r *fileSystemResource) doCreate(ctx context.Context, m *fileSystemModel) error {
-	price, err := r.fileSystemQuote(ctx, m.WorkspaceID.ValueString(), m.Location.ValueString(), m.CacheSizeGiB.ValueInt64(), "")
+	price, err := r.quoteFileSystem(ctx, &phronv1.QuoteFileSystemRequest{
+		WorkspaceId:  m.WorkspaceID.ValueString(),
+		Location:     m.Location.ValueString(),
+		CacheSizeGib: int32(m.CacheSizeGiB.ValueInt64()),
+	})
 	if err != nil {
 		return err
 	}
@@ -304,7 +347,6 @@ func (r *fileSystemResource) doCreate(ctx context.Context, m *fileSystemModel) e
 	if err != nil {
 		return err
 	}
-	// The id is in state from here on: a failed wait leaves the File System tainted, not orphaned.
 	applyFileSystem(m, created)
 	last, err := r.waitFileSystem(ctx, created.GetId(), "the File System to be active", fileSystemCreateTimeout, fileSystemSettled)
 	if last != nil {
@@ -330,22 +372,38 @@ func (r *fileSystemResource) Create(ctx context.Context, req resource.CreateRequ
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
+// doRead refreshes the model from the API. gone is true when the File System is no longer there, or is on its way
+// out: the caller then drops it from the state.
+func (r *fileSystemResource) doRead(ctx context.Context, m *fileSystemModel) (gone bool, err error) {
+	fs, err := getFileSystem(ctx, r.clients, m.ID.ValueString())
+	if isNotFound(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if fileSystemGone(fs) {
+		return true, nil
+	}
+	applyFileSystem(m, fs)
+	return false, nil
+}
+
 func (r *fileSystemResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var m fileSystemModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	fs, err := r.getFileSystem(ctx, m.ID.ValueString())
-	if isNotFound(err) || (err == nil && fileSystemGone(fs)) {
-		resp.State.RemoveResource(ctx)
-		return
-	}
+	gone, err := r.doRead(ctx, &m)
 	if err != nil {
 		addErr(&resp.Diagnostics, "Reading the File System failed", err)
 		return
 	}
-	applyFileSystem(&m, fs)
+	if gone {
+		resp.State.RemoveResource(ctx)
+		return
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
@@ -354,7 +412,7 @@ func (r *fileSystemResource) Read(ctx context.Context, req resource.ReadRequest,
 func (r *fileSystemResource) doResize(ctx context.Context, m *fileSystemModel) error {
 	id := m.ID.ValueString()
 	size := m.CacheSizeGiB.ValueInt64()
-	price, err := r.fileSystemQuote(ctx, "", "", size, id)
+	price, err := r.quoteFileSystem(ctx, &phronv1.QuoteFileSystemRequest{FileSystemId: id, CacheSizeGib: int32(size)})
 	if err != nil {
 		return err
 	}
@@ -381,7 +439,7 @@ func (r *fileSystemResource) doResize(ctx context.Context, m *fileSystemModel) e
 			return done, err
 		}
 		if int64(fs.GetCacheSizeGib()) != size {
-			return false, fmt.Errorf("the File System kept its %d GiB cache: %s", fs.GetCacheSizeGib(), stateReason(fs))
+			return false, fmt.Errorf("the File System kept its %d GiB cache: %s", fs.GetCacheSizeGib(), reasonOrDefault(fs))
 		}
 		return true, nil
 	})
@@ -410,33 +468,39 @@ func (r *fileSystemResource) Update(ctx context.Context, req resource.UpdateRequ
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
-// Delete removes the File System and waits until it is gone. The bucket and its objects are kept. A File System with
-// Mounts is refused (the Mounts are destroyed first, as they depend on it), and so is one whose files are not yet
-// copied to the bucket.
+// doDelete removes the File System and waits until it is gone. The bucket and its objects are kept. A delete the API
+// ends in FAILED is an error with its reason, not a wait to the timeout.
+func (r *fileSystemResource) doDelete(ctx context.Context, id string) error {
+	_, err := r.clients.FileSystem.DeleteFileSystem(ctx, connect.NewRequest(&phronv1.DeleteFileSystemRequest{FileSystemId: id}))
+	if isNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return pollUntil(ctx, "the File System to be deleted", fileSystemDeleteTimeout, func(ctx context.Context) (bool, error) {
+		fs, err := getFileSystem(ctx, r.clients, id)
+		if isNotFound(err) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if fs.GetState() == phronv1.FileSystemState_FILE_SYSTEM_STATE_FAILED {
+			return false, fmt.Errorf("the File System could not be deleted: %s", reasonOrDefault(fs))
+		}
+		return false, nil
+	})
+}
+
 func (r *fileSystemResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var m fileSystemModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	id := m.ID.ValueString()
-	_, err := r.clients.FileSystem.DeleteFileSystem(ctx, connect.NewRequest(&phronv1.DeleteFileSystemRequest{FileSystemId: id}))
-	if isNotFound(err) {
-		return
-	}
-	if err != nil {
+	if err := r.doDelete(ctx, m.ID.ValueString()); err != nil {
 		addErr(&resp.Diagnostics, "Deleting the File System failed", err)
-		return
-	}
-	err = pollUntil(ctx, "the File System to be deleted", fileSystemDeleteTimeout, func(ctx context.Context) (bool, error) {
-		_, err := r.getFileSystem(ctx, id)
-		if isNotFound(err) {
-			return true, nil
-		}
-		return false, err
-	})
-	if err != nil {
-		addErr(&resp.Diagnostics, "Waiting for the File System to be deleted failed", err)
 	}
 }
 
