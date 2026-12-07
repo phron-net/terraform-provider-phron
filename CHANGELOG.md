@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.25.0
+
+- `phron_file_system` takes `accepted_hourly_price` and `accepted_currency`, both required, as `phron_dedicated_storage` takes its fee: the create, and a resize (a change of `cache_size_gib`), are refused when the price in force differs from the one accepted. A change of the accepted price alone only updates the state. Read the price with the new data source `phron_file_system_quote` (its `hourly_price` is the value to pass; the plan shows it).
+- `phron_file_system` takes `discard_unexported_files` (default `false`). With `true`, destroying the File System deletes the files that are not yet copied to the bucket; they exist only in the cache, so they are lost. The bucket and the files already in it are kept. Without it, a destroy waits until those files are copied, and the API refuses it while they are not. The destroy reads the value from the state: set it to `true` and apply before the destroy.
+- A create of `phron_file_system` that the API refuses because a File System being deleted still holds the name or the bucket is sent again until that File System is gone, for up to 20 minutes, and then fails with the reason.
+- Fix: `workspace_id = ""` on `phron_file_system`, `phron_private_network`, `phron_server` and `phron_custom_operating_system` is refused at plan time. It used to pass the plan and then fail the apply with "inconsistent result". Leave the argument out for the default Workspace.
+- A shrink of `phron_file_system` can take up to two hours: it first waits for the files not yet copied to the bucket to be copied, then moves the cache onto smaller disks while the File System runs.
+- Requires `github.com/phron-net/api` v0.44.0. In that version a File System's `stopped` state comes from a spending limit or a missing paying account, and a used-up balance removes the File System at once.
+
 ## 0.24.0
 
 - New resources `phron_file_system` and `phron_file_system_mount`: a Phron File System, one shared file tree with file locks and in-place writes over a bucket of Object Storage, and its Mounts on Servers of the same Workspace and Location. A File System is made over an existing bucket and waits until it is active. `cache_size_gib` resizes it in place (50 to 2040 GiB in steps of 10, or 2048); a shrink the files would not fit is refused. Destroying it removes the cache and keeps the bucket and its objects, and it is refused while files are not yet copied to the bucket. A Mount is attached to a stopped Server, at `/mnt/<name>` unless `path` says otherwise; this provider does not stop a Server, so the apply is refused for a running one. Destroying a Mount also takes the Server off the File System's Private Network, so the File System can be destroyed after it. Import: `phron_file_system` by its id, `phron_file_system_mount` by `<file system id>/<mount id>`.

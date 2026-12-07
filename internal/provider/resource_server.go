@@ -145,7 +145,8 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"workspace_id": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
-				Description: "The Workspace the Server belongs to for good. Empty means the Organization's default Workspace.",
+				Description: "The Workspace the Server belongs to for good. Leave it out for the Organization's default Workspace (an empty value is refused).",
+				Validators:  []validator.String{stringvalidator.LengthAtLeast(1)},
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
 					stringplanmodifier.RequiresReplace(),
