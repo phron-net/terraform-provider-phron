@@ -611,7 +611,18 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 		return err
 	}
 	if wantBackups != prior.ScheduledDiskBackups.ValueBool() {
-		return r.setScheduledDiskBackups(ctx, plan, wantBackups)
+		if err := r.setScheduledDiskBackups(ctx, plan, wantBackups); err != nil {
+			return err
+		}
+	}
+	// A change no step above reads the Server back for (only the allowed addresses, whose call answers the
+	// attachment, not the Server) leaves state and power unknown, which Terraform refuses after an apply.
+	if plan.State.IsUnknown() || plan.Power.IsUnknown() {
+		res, err := r.clients.Server.GetServer(ctx, connect.NewRequest(&phronv1.GetServerRequest{ServerId: plan.ID.ValueString()}))
+		if err != nil {
+			return err
+		}
+		applyServer(ctx, plan, res.Msg.GetServer(), false)
 	}
 	return nil
 }

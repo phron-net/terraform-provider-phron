@@ -623,6 +623,18 @@ func TestServerAllowedAddresses(t *testing.T) {
 		t.Fatalf("drop sent %+v", last)
 	}
 
+	// An update that only changes the list reads the Server back: state and power may not stay unknown after an apply.
+	upd := *m
+	upd.PrivateNetworkAllowed = allowedAddressesValue(map[string][]string{"pn-1": {"10.0.0.70"}})
+	upd.State = types.StringUnknown()
+	upd.Power = types.StringUnknown()
+	if err := r.doUpdate(ctx, &upd, m, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if upd.State.IsUnknown() || upd.Power.IsUnknown() {
+		t.Fatalf("an allowed-addresses-only update left state %v and power %v unknown", upd.State, upd.Power)
+	}
+
 	// A change made outside Terraform: a configuration that names no allowed addresses reads the drift back.
 	fake.servers["srv-1"].PrivateNetworks[0].AllowedAddresses = []string{"10.0.0.99"}
 	outside := *m
