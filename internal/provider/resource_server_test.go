@@ -637,7 +637,9 @@ func TestServerAllowedAddresses(t *testing.T) {
 	// And a Server with none leaves the unset attribute unset.
 	none := *m
 	none.PrivateNetworkAllowed = types.MapNull(types.SetType{ElemType: types.StringType})
-	fake.servers["srv-1"].PrivateNetworks[0].AllowedAddresses = nil
+	for _, n := range fake.servers["srv-1"].PrivateNetworks {
+		n.AllowedAddresses = nil
+	}
 	if _, err := r.doRead(ctx, &none); err != nil || !none.PrivateNetworkAllowed.IsNull() {
 		t.Fatalf("an unset attribute became %v (%v)", none.PrivateNetworkAllowed, err)
 	}
