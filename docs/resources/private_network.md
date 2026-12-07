@@ -49,7 +49,7 @@ resource "phron_server" "db" {
 
 - `ipv4_cidr` (String) The IPv4 range, private (RFC 1918), from /16 to /28, such as "10.0.0.0/24". It must not overlap another Private Network of the Workspace. Empty: the platform picks the first free 10.N.0.0/24. Changing it replaces the resource.
 - `ipv6` (Boolean) Also give the network an IPv6 range: the platform draws a unique local /64 (`ipv6_cidr`). Changing it replaces the resource.
-- `workspace_id` (String) The Workspace it belongs to for good. Empty means the Organization's default Workspace. Changing it replaces the resource.
+- `workspace_id` (String) The Workspace it belongs to for good. Leave it out for the Organization's default Workspace (an empty value is refused). Changing it replaces the resource.
 
 ### Read-Only
 

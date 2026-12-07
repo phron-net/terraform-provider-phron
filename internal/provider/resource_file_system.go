@@ -36,8 +36,8 @@ const (
 )
 
 // Waits of the File System resource. A create builds the File System's storage, which takes minutes; a delete removes
-// it. A shrink waits for the copy of the files to the bucket to finish (up to an hour) and then moves the workers one
-// at a time, so its wait is the longest.
+// it. A shrink waits for the copy of the files to the bucket to finish (up to an hour) and then moves the cache onto
+// smaller disks, so its wait is the longest.
 var (
 	fileSystemCreateTimeout = 45 * time.Minute
 	fileSystemResizeTimeout = 2 * time.Hour
@@ -167,7 +167,7 @@ func (r *fileSystemResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"cache_size_gib": schema.Int64Attribute{
 				Required: true,
 				Description: fmt.Sprintf("The reserved cache in GiB: %d to %d in steps of %d, or %d. It is billed by the hour whether it is full or not. "+
-					"Changing it resizes the File System in place while its Mounts keep working. A shrink moves the cache onto smaller disks, one worker at a time, and first waits for the files not yet copied to the bucket to be copied; "+
+					"Changing it resizes the File System in place while its Mounts keep working. A shrink moves the cache onto smaller disks while the File System keeps running, and first waits for the files not yet copied to the bucket to be copied; "+
 					"the API refuses it while the files in the cache would not fit the smaller size or while the copy to the bucket is stalled.",
 					minCacheGiB, maxCacheGiB, cacheStepGiB, fullCacheGiB),
 				Validators: []validator.Int64{cacheSizeValidator{}},

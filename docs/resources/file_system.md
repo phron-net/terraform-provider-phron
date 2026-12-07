@@ -3,12 +3,12 @@
 page_title: "phron_file_system Resource - phron"
 subcategory: ""
 description: |-
-  A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (phron_file_system_mount). It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. The reserved cache is billed by the hour whether it is full or not, and operations above a monthly allowance are billed too; the bucket is billed by Object Storage. Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects; the API refuses it while files are not yet copied to the bucket, so wait until they are. A Workspace holds up to 10 File Systems and a File System up to 64 Mounts. Objects uploaded straight to the bucket with S3 appear in the File System only after the bucket is read again, which the console's "Read the bucket again" button does.
+  A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (phron_file_system_mount). It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. The reserved cache is billed by the hour whether it is full or not, and operations above a monthly allowance are billed too; the bucket is billed by Object Storage. Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects. Files not yet copied to the bucket exist only in the cache: by default a destroy waits until they are copied, and the API refuses it while they are not; discard_unexported_files says otherwise. Read the price with data.phron_file_system_quote and pass it as accepted_hourly_price; the create and a resize are refused when the price has changed. A Workspace holds up to 10 File Systems and a File System up to 64 Mounts. Objects uploaded straight to the bucket with S3 appear in the File System only after the bucket is read again, which the console's "Read the bucket again" button does.
 ---
 
 # phron_file_system (Resource)
 
-A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (`phron_file_system_mount`). It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. The reserved cache is billed by the hour whether it is full or not, and operations above a monthly allowance are billed too; the bucket is billed by Object Storage. Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects; the API refuses it while files are not yet copied to the bucket, so wait until they are. A Workspace holds up to 10 File Systems and a File System up to 64 Mounts. Objects uploaded straight to the bucket with S3 appear in the File System only after the bucket is read again, which the console's "Read the bucket again" button does.
+A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (`phron_file_system_mount`). It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. The reserved cache is billed by the hour whether it is full or not, and operations above a monthly allowance are billed too; the bucket is billed by Object Storage. Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects. Files not yet copied to the bucket exist only in the cache: by default a destroy waits until they are copied, and the API refuses it while they are not; `discard_unexported_files` says otherwise. Read the price with `data.phron_file_system_quote` and pass it as `accepted_hourly_price`; the create and a resize are refused when the price has changed. A Workspace holds up to 10 File Systems and a File System up to 64 Mounts. Objects uploaded straight to the bucket with S3 appear in the File System only after the bucket is read again, which the console's "Read the bucket again" button does.
 
 ## Example Usage
 
@@ -20,11 +20,24 @@ resource "phron_storage_bucket" "uploads" {
   location = "fsn1" # an id from data.phron_storage_overview.this.locations
 }
 
+# The price in force for this cache size, as the plan shows it. The create, and a resize, are refused when it has changed
+# by the time they run. Keep cache_size_gib here equal to the File System's.
+data "phron_file_system_quote" "shared" {
+  location       = "fsn1"
+  cache_size_gib = 50
+}
+
 resource "phron_file_system" "shared" {
-  name           = "shared"
-  location       = "fsn1" # the Location of the bucket: fsn1 or hel1
-  bucket         = phron_storage_bucket.uploads.full_name
-  cache_size_gib = 50 # 50 to 2040 in steps of 10, or 2048; changing it resizes in place
+  name                  = "shared"
+  location              = "fsn1" # the Location of the bucket: fsn1 or hel1
+  bucket                = phron_storage_bucket.uploads.full_name
+  cache_size_gib        = 50 # 50 to 2040 in steps of 10, or 2048; changing it resizes in place
+  accepted_hourly_price = data.phron_file_system_quote.shared.hourly_price
+  accepted_currency     = data.phron_file_system_quote.shared.currency
+
+  # Set to true, and apply, before a destroy that should go ahead while files are not yet copied to the bucket. Those files
+  # are then deleted for good.
+  discard_unexported_files = false
 }
 ```
 
@@ -33,14 +46,17 @@ resource "phron_file_system" "shared" {
 
 ### Required
 
+- `accepted_currency` (String) The currency of accepted_hourly_price, as the quote answers it (for example "EUR"). Read the same way: at the create and at a resize.
+- `accepted_hourly_price` (String) The hourly price you accept, exactly as `data.phron_file_system_quote` answers it for this cache size (for example "0.0421"). The create, and a resize (a change of cache_size_gib), fail when the price in force differs, so a price change is never accepted silently. A change of this argument alone only updates the state.
 - `bucket` (String) The full name (`phron_storage_bucket.full_name`) of an existing bucket of the Organization's Object Storage in this Workspace and Location. One bucket serves one File System at a time. Phron turns versioning on in the bucket and expires its noncurrent versions after 7 days when the File System is created. The bucket and its objects are kept when the File System is destroyed. Changing it replaces the File System.
-- `cache_size_gib` (Number) The reserved cache in GiB: 50 to 2040 in steps of 10, or 2048. It is billed by the hour whether it is full or not. Changing it resizes the File System in place, and Mounted Servers keep working; a shrink is refused when the files in the cache would not fit the smaller size.
+- `cache_size_gib` (Number) The reserved cache in GiB: 50 to 2040 in steps of 10, or 2048. It is billed by the hour whether it is full or not. Changing it resizes the File System in place while its Mounts keep working. A shrink moves the cache onto smaller disks while the File System keeps running, and first waits for the files not yet copied to the bucket to be copied; the API refuses it while the files in the cache would not fit the smaller size or while the copy to the bucket is stalled.
 - `location` (String) The Location id it is in, for good: `fsn1` or `hel1` (see `data.phron_locations`). Only Servers of that Location can mount it. Changing it replaces the File System.
 - `name` (String) The name, 1 to 63 characters, unique among the Workspace's File Systems, without spaces around it. The default mount path is `/mnt/<name>`. Changing it replaces the File System.
 
 ### Optional
 
-- `workspace_id` (String) The Workspace it belongs to, for good. Empty means the Organization's default Workspace. Changing it replaces the File System.
+- `discard_unexported_files` (Boolean) Whether destroying the File System deletes the files that are not yet copied to the bucket. **true deletes them for good**: they exist only in the cache, so they are lost. The bucket and the files already in it are kept. The default, false, makes a destroy wait until those files are copied; the API refuses it while they are not. The destroy reads this value from the state, so set it to true and apply first (that apply changes nothing in Phron), then destroy.
+- `workspace_id` (String) The Workspace it belongs to, for good. Leave it out for the Organization's default Workspace (an empty value is refused). Changing it replaces the File System.
 
 ### Read-Only
 
@@ -49,7 +65,7 @@ resource "phron_file_system" "shared" {
 - `hourly_price` (String) What one hour of the File System costs now (its cache, plus its own charge), before operations above the monthly allowance, as a decimal string in `currency`. Billed from the first whole hour it is active.
 - `id` (String) The File System id.
 - `private_network_id` (String) The Private Network the File System is reachable on. It is made with the File System and belongs to it alone; every Server that mounts it is attached to that network.
-- `state` (String) "provisioning", "active", "resizing", "degraded" (one copy of the cache is being rebuilt; it still serves), "stopped" (the balance stayed used up; the bucket is untouched) or "deleting".
+- `state` (String) "provisioning", "active", "resizing", "degraded" (one copy of the cache is being rebuilt; it still serves), "stopped" (a spending limit stopped it, or no paying account is set up; the bucket is untouched) or "deleting".
 - `state_reason` (String) Why the state is not active, in words for the customer. Empty otherwise.
 - `storage_key_id` (String) The Workspace Key that gives the File System access to the bucket. It is limited to that bucket, named for the File System, and cannot be deleted while the File System exists.
 

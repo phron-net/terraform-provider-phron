@@ -135,7 +135,7 @@ resource "phron_custom_operating_system" "debian_installer" {
 - `timeouts` (Attributes) How long to wait. (see [below for nested schema](#nestedatt--timeouts))
 - `tpm` (Boolean) Whether a Server created from it has a virtual TPM 2.0, whose state is kept across stops, starts and moves (Windows 11 needs one). Defaults to false. Changed in place; Servers already created are not affected. Not for a copy, which takes its source's.
 - `url` (Attributes) Source: a file the platform downloads from the internet: a raw or qcow2 disk image, or (kind "install_media") an ISO. It has the same limits as an object in a bucket. A host that has only an IPv4 address is reached through a public gateway, which can be slow. Changing it replaces the resource. (see [below for nested schema](#nestedatt--url))
-- `workspace_id` (String) The Workspace it belongs to for good. Empty means the Organization's default Workspace. Changing it replaces the resource.
+- `workspace_id` (String) The Workspace it belongs to for good. Leave it out for the Organization's default Workspace (an empty value is refused). Changing it replaces the resource.
 
 ### Read-Only
 
