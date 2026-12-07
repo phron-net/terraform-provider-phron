@@ -283,6 +283,23 @@ func TestServerCreateFromInstallMedia(t *testing.T) {
 }
 
 // A 10 Gbps Server created with scheduled disk backups is sent on that uplink, and enrolled once it runs.
+// An update of install_media_ids detaches what the configuration drops before it attaches what it adds, so a swap of
+// the two slots fits; images in both lists are neither detached nor attached again.
+func TestInstallMediaChanges(t *testing.T) {
+	detach, attach := installMediaChanges([]string{"b", "c"}, []string{"a", "b"})
+	if strings.Join(detach, ",") != "a" || strings.Join(attach, ",") != "c" {
+		t.Fatalf("swap a for c, keep b: detach %v, attach %v", detach, attach)
+	}
+	detach, attach = installMediaChanges(nil, []string{"a", "b"})
+	if strings.Join(detach, ",") != "a,b" || len(attach) != 0 {
+		t.Fatalf("drop both: detach %v, attach %v", detach, attach)
+	}
+	detach, attach = installMediaChanges([]string{"a"}, []string{"a"})
+	if len(detach) != 0 || len(attach) != 0 {
+		t.Fatalf("no change: detach %v, attach %v", detach, attach)
+	}
+}
+
 func TestServerCreateWithTenGbpsUplinkAndScheduledDiskBackups(t *testing.T) {
 	ctx := context.Background()
 	fake := newFakeServerService()

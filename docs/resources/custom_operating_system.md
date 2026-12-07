@@ -74,7 +74,8 @@ resource "phron_custom_operating_system" "windows_installer" {
 }
 
 # The Server has an empty disk and boots the installer. It has no cloud-init, so no
-# SSH key is installed (ssh_key_ids may be empty) and user_data is refused.
+# SSH key is installed (ssh_key_ids may be empty) and user_data is refused. Changing
+# install_media_ids later attaches or detaches the image in place, in any power state.
 resource "phron_server" "windows" {
   name              = "windows-1"
   location          = phron_custom_operating_system.windows_installer.location

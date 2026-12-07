@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -101,9 +102,8 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"install_media_ids": schema.ListAttribute{
 				Optional:    true,
 				ElementType: types.StringType,
-				Description: "Create the Server to install a system of your own: its disk is empty (of the size's disk) and these installer images (phron_custom_operating_system with kind \"install_media\", at most 2, in the order given) are attached as CD-ROMs, so it boots the first one when the disk has nothing to boot. Each must be READY and in the Server's Workspace and Location. The Server has no cloud-init: no SSH key is installed (ssh_key_ids may be empty), user_data is refused, and the installer sets up the network from the Server's addresses (ipv6_prefix, ssh_address). Exactly one of operating_system_id, custom_operating_system_id and install_media_ids is required. " +
-					"Changing it replaces the Server: the API attaches and detaches installer images only on a stopped Server, which this provider does not do for you, so detach an image after the install with the console or the API and leave this list as it is (the attribute is not read back; install_media shows what is attached now).",
-				PlanModifiers: []planmodifier.List{listplanmodifier.RequiresReplace()},
+				Description: "Create the Server to install a system of your own: its disk is empty (of the size's disk) and these installer images (phron_custom_operating_system with kind \"install_media\", at most 2, in the order given) are attached as CD-ROMs, so it boots the first one when the disk has nothing to boot. Each must be READY and in the Server's Workspace and Location. The Server has no cloud-init: no SSH key is installed (ssh_key_ids may be empty), user_data is refused, and the installer configures its network itself (DHCPv6 and router advertisements; the Debian netinst installer needs its address typed in). Exactly one of operating_system_id, custom_operating_system_id and install_media_ids is required. " +
+					"Changing it attaches and detaches installer images in place, in any power state: an added image appears in a running guest at once, a removed one is ejected at once, and the Server boots from an attached image at its next start. Images in both lists stay as they are; detaching goes first, so a swap of the two slots works. The attribute is not read back: install_media shows what is attached now.",
 			},
 			"firmware": schema.StringAttribute{
 				Optional:      true,
@@ -576,6 +576,9 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 	// Taken before a step copies what the API reports into the plan.
 	wantUplink := plan.Uplink.ValueString()
 	wantBackups := plan.ScheduledDiskBackups.ValueBool()
+	if err := r.doInstallMedia(ctx, plan, prior); err != nil {
+		return err
+	}
 	if err := r.doResize(ctx, plan, prior, wantUplink, diags); err != nil {
 		return err
 	}
@@ -729,6 +732,63 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// doInstallMedia attaches the installer images the configuration adds and detaches the ones it drops, in place: the
+// API takes both in any power state. It detaches first, so that a swap of the two slots fits.
+func (r *serverResource) doInstallMedia(ctx context.Context, plan *serverModel, prior *serverModel) error {
+	want, err := installMediaIDsOf(ctx, plan.InstallMediaIDs)
+	if err != nil {
+		return err
+	}
+	have, err := installMediaIDsOf(ctx, prior.InstallMediaIDs)
+	if err != nil {
+		return err
+	}
+	detach, attach := installMediaChanges(want, have)
+	id := prior.ID.ValueString()
+	for _, mediaID := range detach {
+		res, err := r.clients.Server.DetachInstallMedia(ctx, connect.NewRequest(&phronv1.DetachInstallMediaRequest{ServerId: id, InstallMediaId: mediaID}))
+		if err != nil {
+			return err
+		}
+		applyServer(ctx, plan, res.Msg.GetServer(), false)
+	}
+	for _, mediaID := range attach {
+		res, err := r.clients.Server.AttachInstallMedia(ctx, connect.NewRequest(&phronv1.AttachInstallMediaRequest{ServerId: id, InstallMediaId: mediaID}))
+		if err != nil {
+			return err
+		}
+		applyServer(ctx, plan, res.Msg.GetServer(), false)
+	}
+	return nil
+}
+
+// installMediaChanges names the installer images to detach and to attach to turn have into want.
+func installMediaChanges(want, have []string) (detach, attach []string) {
+	for _, mediaID := range have {
+		if !slices.Contains(want, mediaID) {
+			detach = append(detach, mediaID)
+		}
+	}
+	for _, mediaID := range want {
+		if !slices.Contains(have, mediaID) {
+			attach = append(attach, mediaID)
+		}
+	}
+	return detach, attach
+}
+
+// installMediaIDsOf reads an install_media_ids list; null or unknown is no images.
+func installMediaIDsOf(ctx context.Context, list types.List) ([]string, error) {
+	if list.IsNull() || list.IsUnknown() {
+		return nil, nil
+	}
+	var ids []string
+	if d := list.ElementsAs(ctx, &ids, false); d.HasError() {
+		return nil, fmt.Errorf("reading install_media_ids: %s", d.Errors()[0].Detail())
+	}
+	return ids, nil
 }
 
 // setScheduledDiskBackups enrols the Server in scheduled disk backups, or

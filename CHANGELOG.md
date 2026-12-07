@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.0
+
+- `phron_server` `install_media_ids` changes in place: adding an installer image attaches it and removing one detaches it, in any power state. An added image appears in a running guest at once, a removed one is ejected at once, and the Server boots from an attached image at its next start. Changing the list no longer replaces the Server. Detaching goes first, so a swap of the two slots works. The attribute is still not read back (`install_media` shows what is attached now).
+- Requires `github.com/phron-net/api` v0.38.0.
+
 ## 0.22.0
 
 - `phron_custom_operating_system` takes `url` as a source (`https_url`, and an optional `sha256`): Phron downloads a raw or qcow2 disk image, or for `kind = "install_media"` an ISO, from an https URL, with the same limits as an object in a bucket. The import fails when the file's SHA-256 differs from `sha256`. A query string in `https_url` (a signed URL's token) is used for the download and never read back, so the state keeps the address you wrote. A host that has only an IPv4 address is reached through a public gateway and can be slow. `url` is one of the exclusive sources and replaces the resource when it changes; the `phron_custom_operating_system` and `phron_custom_operating_systems` data sources answer it (without the query string).
