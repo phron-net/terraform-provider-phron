@@ -39,6 +39,8 @@ type fakeServerService struct {
 	seriesSells      *phronv1.ServerSize
 	seriesCannotSell string
 	lastSeriesSize   *phronv1.ServerSize
+	// allowedCalls are the UpdatePrivateNetworkAttachment requests, in order.
+	allowedCalls []*phronv1.UpdatePrivateNetworkAttachmentRequest
 }
 
 // createdUplink is the tier a fake create answers: with no 10 Gbit room the Server is created on 1 Gbps.
@@ -84,6 +86,9 @@ func (f *fakeServerService) CreateServer(_ context.Context, req *connect.Request
 	for _, id := range m.GetInstallMediaIds() {
 		s.InstallMedia = append(s.InstallMedia, &phronv1.ServerInstallMedia{InstallMediaId: id})
 	}
+	for _, id := range m.GetPrivateNetworkIds() {
+		s.PrivateNetworks = append(s.PrivateNetworks, &phronv1.ServerPrivateNetwork{PrivateNetworkId: id})
+	}
 	f.servers[s.Id] = s
 	f.byRequest[m.GetRequestId()] = s.Id
 	return connect.NewResponse(&phronv1.CreateServerResponse{Server: s}), nil
@@ -113,6 +118,23 @@ func (f *fakeServerService) GetServer(_ context.Context, req *connect.Request[ph
 		}
 	}
 	return connect.NewResponse(&phronv1.GetServerResponse{Server: s}), nil
+}
+
+func (f *fakeServerService) UpdatePrivateNetworkAttachment(_ context.Context, req *connect.Request[phronv1.UpdatePrivateNetworkAttachmentRequest]) (*connect.Response[phronv1.UpdatePrivateNetworkAttachmentResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s, ok := f.servers[req.Msg.GetServerId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errFake)
+	}
+	f.allowedCalls = append(f.allowedCalls, req.Msg)
+	for _, n := range s.PrivateNetworks {
+		if n.GetPrivateNetworkId() == req.Msg.GetPrivateNetworkId() {
+			n.AllowedAddresses = req.Msg.GetAllowedAddresses()
+			return connect.NewResponse(&phronv1.UpdatePrivateNetworkAttachmentResponse{}), nil
+		}
+	}
+	return nil, connect.NewError(connect.CodeNotFound, errFake)
 }
 
 func (f *fakeServerService) ResizeServer(_ context.Context, req *connect.Request[phronv1.ResizeServerRequest]) (*connect.Response[phronv1.ResizeServerResponse], error) {
@@ -551,5 +573,72 @@ func TestServerSeriesChangeSendsTheConfiguredSizeAndRefusesAnotherSellingSize(t 
 	}
 	if fake.seriesChanges != 1 || fake.lastSeriesSize == nil || fake.lastSeriesSize.GetVcpus() != int32(m.VCPUs.ValueInt64()) {
 		t.Fatalf("the change did not carry the configured size: %v", fake.lastSeriesSize)
+	}
+}
+
+// Allowed addresses are set once the Server runs, read back for the networks the configuration names (and any other
+// that has some), changed and cleared in place, and a change made outside shows on the next read.
+func TestServerAllowedAddresses(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeServerService()
+	r := &serverResource{clients: newTestClients(t, fake, nil)}
+
+	m := testServerModel()
+	m.PrivateNetworkIDs = stringsToSet([]string{"pn-1", "pn-2"})
+	m.PrivateNetworkAllowed = allowedAddressesValue(map[string][]string{"pn-1": {"10.0.0.51", "10.0.0.50"}})
+	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if len(fake.allowedCalls) != 1 || fake.allowedCalls[0].GetPrivateNetworkId() != "pn-1" ||
+		strings.Join(fake.allowedCalls[0].GetAllowedAddresses(), ",") != "10.0.0.50,10.0.0.51" {
+		t.Fatalf("create sent %+v", fake.allowedCalls)
+	}
+
+	// Read keeps the named network and adds none that has nothing.
+	read := *m
+	if gone, err := r.doRead(ctx, &read); err != nil || gone {
+		t.Fatalf("read: gone=%v err=%v", gone, err)
+	}
+	got, err := allowedAddressesOf(ctx, read.PrivateNetworkAllowed)
+	if err != nil || len(got) != 1 || strings.Join(got["pn-1"], ",") != "10.0.0.50,10.0.0.51" {
+		t.Fatalf("read gave %v, %v", got, err)
+	}
+
+	// An unchanged plan makes no call; a changed list, a new network and a dropped network each make one.
+	same := *m
+	if err := r.doAllowedAddresses(ctx, &same, m); err != nil || len(fake.allowedCalls) != 1 {
+		t.Fatalf("unchanged: calls=%d err=%v", len(fake.allowedCalls), err)
+	}
+	plan := *m
+	plan.PrivateNetworkAllowed = allowedAddressesValue(map[string][]string{"pn-1": {"10.0.0.50"}, "pn-2": {"10.0.0.60"}})
+	if err := r.doAllowedAddresses(ctx, &plan, m); err != nil || len(fake.allowedCalls) != 3 {
+		t.Fatalf("change: calls=%d err=%v", len(fake.allowedCalls), err)
+	}
+	drop := plan
+	drop.PrivateNetworkAllowed = allowedAddressesValue(map[string][]string{"pn-2": {"10.0.0.60"}})
+	if err := r.doAllowedAddresses(ctx, &drop, &plan); err != nil || len(fake.allowedCalls) != 4 {
+		t.Fatalf("drop: calls=%d err=%v", len(fake.allowedCalls), err)
+	}
+	if last := fake.allowedCalls[3]; last.GetPrivateNetworkId() != "pn-1" || len(last.GetAllowedAddresses()) != 0 {
+		t.Fatalf("drop sent %+v", last)
+	}
+
+	// A change made outside Terraform: a configuration that names no allowed addresses reads the drift back.
+	fake.servers["srv-1"].PrivateNetworks[0].AllowedAddresses = []string{"10.0.0.99"}
+	outside := *m
+	outside.PrivateNetworkAllowed = types.MapNull(types.SetType{ElemType: types.StringType})
+	if _, err := r.doRead(ctx, &outside); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	got, _ = allowedAddressesOf(ctx, outside.PrivateNetworkAllowed)
+	if strings.Join(got["pn-1"], ",") != "10.0.0.99" {
+		t.Fatalf("drift not read: %v", got)
+	}
+	// And a Server with none leaves the unset attribute unset.
+	none := *m
+	none.PrivateNetworkAllowed = types.MapNull(types.SetType{ElemType: types.StringType})
+	fake.servers["srv-1"].PrivateNetworks[0].AllowedAddresses = nil
+	if _, err := r.doRead(ctx, &none); err != nil || !none.PrivateNetworkAllowed.IsNull() {
+		t.Fatalf("an unset attribute became %v (%v)", none.PrivateNetworkAllowed, err)
 	}
 }

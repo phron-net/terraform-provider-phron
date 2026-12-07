@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.0
+
+- `phron_server` takes `private_network_allowed_addresses`: for each Private Network in `private_network_ids`, up to 16 extra addresses the Server's interface on that network may send from and receive at, so keepalived, kube-vip or MetalLB in layer 2 mode can move a shared address between Servers (list the same address on each Server that may hold it). It is set once the Server runs and changes in place, on a running Server too, with no restart; the platform does not set the address up in the guest. An address the platform refuses (outside the network's ranges, the network, broadcast or gateway address, or an address a Server has) fails the apply with a sentence that names it. A refresh reads it back for the networks the configuration names, and shows an allowed address added outside Terraform as a difference.
+- Requires `github.com/phron-net/api` v0.46.0.
+
 ## 0.25.1
 
 - Documentation only. `phron_dedicated_storage`'s `state` example is now `frozen`, the state the API uses where it used `writes_blocked`. `phron_file_system`'s `discard_unexported_files` says that a file whose data had not been copied can remain in the bucket as an empty object.

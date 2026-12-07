@@ -16,6 +16,29 @@ resource "phron_server" "db" {
   ssh_key_ids         = [phron_ssh_key.admin.id]
   private_network_ids = [phron_private_network.backend.id]
 
+  # An address that moves between this Server and db-2 (see below): the network lets it through.
+  private_network_allowed_addresses = {
+    (phron_private_network.backend.id) = ["10.0.0.50"]
+  }
+
+  vcpus      = 2
+  memory_gib = 2
+  disk_gib   = 40
+}
+
+# The second Server lists the same address. keepalived, kube-vip or MetalLB in layer 2 mode puts it on the interface of
+# whichever Server holds it; the network only lets it through.
+resource "phron_server" "db_standby" {
+  name                = "db-2"
+  location            = phron_private_network.backend.location
+  operating_system_id = data.phron_operating_systems.all.operating_systems[0].id
+  ssh_key_ids         = [phron_ssh_key.admin.id]
+  private_network_ids = [phron_private_network.backend.id]
+
+  private_network_allowed_addresses = {
+    (phron_private_network.backend.id) = ["10.0.0.50"]
+  }
+
   vcpus      = 2
   memory_gib = 2
   disk_gib   = 40

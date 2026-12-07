@@ -52,6 +52,7 @@ type serverModel struct {
 	InstallMedia            types.List   `tfsdk:"install_media"`
 	SSHKeyIDs               types.Set    `tfsdk:"ssh_key_ids"`
 	PrivateNetworkIDs       types.Set    `tfsdk:"private_network_ids"`
+	PrivateNetworkAllowed   types.Map    `tfsdk:"private_network_allowed_addresses"`
 	Location                types.String `tfsdk:"location"`
 	WorkspaceID             types.String `tfsdk:"workspace_id"`
 	Tier                    types.String `tfsdk:"tier"`
@@ -136,6 +137,14 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Description: "Ids of Private Networks (phron_private_network) to attach the Server to at creation, at most 4, each READY and in the Server's Workspace and Location. The Server gets a second network interface on each; the platform configures it at first boot. " +
 					"The API attaches and detaches only a stopped Server, which this provider does not do for you, so changing the set replaces the Server. Importing a Server leaves this unset, so the next plan replaces it if it is configured.",
 				PlanModifiers: []planmodifier.Set{setplanmodifier.RequiresReplace()},
+			},
+			"private_network_allowed_addresses": schema.MapAttribute{
+				Optional:    true,
+				ElementType: types.SetType{ElemType: types.StringType},
+				Description: "Allowed addresses of the Server's Private Network interfaces, keyed by the id of a network in private_network_ids: for each, up to 16 extra single addresses (IPv4 of the network's range, or IPv6 of its ULA range, without a prefix length) that the interface may send from and receive at, besides its own address. " +
+					"Use it for an address that moves between Servers (keepalived, kube-vip, MetalLB in layer 2 mode): list the same address on every Server that may hold it. " +
+					"The platform refuses, naming the address, one that is the network's address, broadcast address or gateway (.1), an address a Server of the network has, or one outside the ranges. " +
+					"It is set after the Server runs and changed in place, on a running Server too, without a restart; it does not set the address up in the guest. A network left out of the map keeps no allowed addresses.",
 			},
 			"location": schema.StringAttribute{
 				Required:      true,
@@ -258,6 +267,17 @@ func (r *serverResource) ValidateConfig(ctx context.Context, req resource.Valida
 		}
 		if !m.UserData.IsNull() && !m.UserData.IsUnknown() {
 			resp.Diagnostics.AddAttributeError(path.Root("user_data"), "Conflicting arguments", "user_data is refused with install_media_ids: a Server booted from an installer image has no cloud-init.")
+		}
+	}
+	if !m.PrivateNetworkAllowed.IsNull() && !m.PrivateNetworkAllowed.IsUnknown() && !m.PrivateNetworkIDs.IsUnknown() {
+		ids, err := setToStrings(ctx, m.PrivateNetworkIDs)
+		if err == nil {
+			for network := range m.PrivateNetworkAllowed.Elements() {
+				if !slices.Contains(ids, network) {
+					resp.Diagnostics.AddAttributeError(path.Root("private_network_allowed_addresses"), "Not a network of this Server",
+						fmt.Sprintf("private_network_allowed_addresses names %q, which is not in private_network_ids.", network))
+				}
+			}
 		}
 	}
 	if hasOS && (!m.Firmware.IsNull() || !m.TPM.IsNull()) {
@@ -404,6 +424,7 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	if keys := s.GetSshKeyIds(); len(keys) > 0 {
 		m.SSHKeyIDs = stringsToSet(keys)
 	}
+	m.PrivateNetworkAllowed = readAllowedAddresses(ctx, m.PrivateNetworkAllowed, s)
 }
 
 // waitServer polls GetServer until done reports true. A DELETED or FAILED
@@ -510,6 +531,9 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 		return err
 	}
 	warnUplinkNotSetUp(diags, m.Uplink.ValueString(), final)
+	if err := r.doAllowedAddresses(ctx, m, &serverModel{}); err != nil {
+		return err
+	}
 	if !enrol {
 		return nil
 	}
@@ -577,6 +601,9 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 	// Taken before a step copies what the API reports into the plan.
 	wantUplink := plan.Uplink.ValueString()
 	wantBackups := plan.ScheduledDiskBackups.ValueBool()
+	if err := r.doAllowedAddresses(ctx, plan, prior); err != nil {
+		return err
+	}
 	if err := r.doInstallMedia(ctx, plan, prior); err != nil {
 		return err
 	}
@@ -733,6 +760,101 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// allowedAddressesOf reads private_network_allowed_addresses: network id to its addresses, sorted.
+func allowedAddressesOf(ctx context.Context, m types.Map) (map[string][]string, error) {
+	out := map[string][]string{}
+	if m.IsNull() || m.IsUnknown() {
+		return out, nil
+	}
+	var raw map[string]types.Set
+	if d := m.ElementsAs(ctx, &raw, false); d.HasError() {
+		return nil, fmt.Errorf("reading private_network_allowed_addresses: %s", d.Errors()[0].Detail())
+	}
+	for network, set := range raw {
+		list, err := setToStrings(ctx, set)
+		if err != nil {
+			return nil, err
+		}
+		slices.Sort(list)
+		out[network] = list
+	}
+	return out, nil
+}
+
+// allowedAddressesValue is the attribute's value for a map from network id to addresses.
+func allowedAddressesValue(in map[string][]string) types.Map {
+	elems := make(map[string]attr.Value, len(in))
+	for network, list := range in {
+		elems[network] = stringsToSet(list)
+	}
+	return types.MapValueMust(types.SetType{ElemType: types.StringType}, elems)
+}
+
+// readAllowedAddresses is what a refresh sets: a network the configuration or the state names, with what the platform
+// has for it (an empty set when none), and any other network that has allowed addresses, so a change made outside
+// Terraform shows as a difference. Null stays null while no network has any and none is named.
+func readAllowedAddresses(ctx context.Context, prior types.Map, s *phronv1.Server) types.Map {
+	known, err := allowedAddressesOf(ctx, prior)
+	if err != nil {
+		return prior
+	}
+	out := map[string][]string{}
+	for network := range known {
+		out[network] = nil
+	}
+	for _, n := range s.GetPrivateNetworks() {
+		list := slices.Clone(n.GetAllowedAddresses())
+		slices.Sort(list)
+		if _, named := known[n.GetPrivateNetworkId()]; named || len(list) > 0 {
+			out[n.GetPrivateNetworkId()] = list
+		}
+	}
+	if len(out) == 0 && prior.IsNull() {
+		return prior
+	}
+	return allowedAddressesValue(out)
+}
+
+// doAllowedAddresses sets the allowed addresses the plan has and the prior state lacks or differs in, and clears those a
+// network no longer names. The API takes them in any power state of a built Server.
+func (r *serverResource) doAllowedAddresses(ctx context.Context, plan *serverModel, prior *serverModel) error {
+	want, err := allowedAddressesOf(ctx, plan.PrivateNetworkAllowed)
+	if err != nil {
+		return err
+	}
+	had, err := allowedAddressesOf(ctx, prior.PrivateNetworkAllowed)
+	if err != nil {
+		return err
+	}
+	for network, list := range want {
+		if slices.Equal(list, had[network]) {
+			continue
+		}
+		if err := r.setAllowedAddresses(ctx, plan.ID.ValueString(), network, list); err != nil {
+			return err
+		}
+	}
+	for network, list := range had {
+		if _, kept := want[network]; !kept && len(list) > 0 {
+			if err := r.setAllowedAddresses(ctx, plan.ID.ValueString(), network, nil); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (r *serverResource) setAllowedAddresses(ctx context.Context, serverID, networkID string, list []string) error {
+	return retryUnavailable(ctx, func() error {
+		_, err := r.clients.Server.UpdatePrivateNetworkAttachment(ctx, connect.NewRequest(&phronv1.UpdatePrivateNetworkAttachmentRequest{
+			ServerId:         serverID,
+			PrivateNetworkId: networkID,
+			AllowedAddresses: list,
+		}))
+		return err
+	})
 }
 
 // doInstallMedia attaches the installer images the configuration adds and detaches the ones it drops, in place: the
