@@ -32,7 +32,7 @@ resource "phron_file_system_mount" "web" {
 
 ### Optional
 
-- `path` (String) The absolute path in the Server where the File System appears. Empty means `/mnt/<the File System's name>`. Changing it replaces the Mount.
+- `path` (String) The absolute path in the Server where the File System appears, such as `/srv/shared`. Leave it out for `/mnt/<the File System's name>`. Changing it replaces the Mount.
 
 ### Read-Only
 

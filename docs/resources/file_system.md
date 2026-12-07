@@ -3,12 +3,12 @@
 page_title: "phron_file_system Resource - phron"
 subcategory: ""
 description: |-
-  A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (phron_file_system_mount). It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. The reserved cache is billed by the hour whether it is full or not, and operations above a monthly allowance are billed too; the bucket is billed by Object Storage. Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects; it is refused while files are not yet copied to the bucket, so wait until they are copied.
+  A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (phron_file_system_mount). It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. The reserved cache is billed by the hour whether it is full or not, and operations above a monthly allowance are billed too; the bucket is billed by Object Storage. Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects; the API refuses it while files are not yet copied to the bucket, so wait until they are. A Workspace holds up to 10 File Systems and a File System up to 64 Mounts. Objects uploaded straight to the bucket with S3 appear in the File System only after the bucket is read again, which the console's "Read the bucket again" button does.
 ---
 
 # phron_file_system (Resource)
 
-A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (`phron_file_system_mount`). It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. The reserved cache is billed by the hour whether it is full or not, and operations above a monthly allowance are billed too; the bucket is billed by Object Storage. Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects; it is refused while files are not yet copied to the bucket, so wait until they are copied.
+A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (`phron_file_system_mount`). It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. The reserved cache is billed by the hour whether it is full or not, and operations above a monthly allowance are billed too; the bucket is billed by Object Storage. Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects; the API refuses it while files are not yet copied to the bucket, so wait until they are. A Workspace holds up to 10 File Systems and a File System up to 64 Mounts. Objects uploaded straight to the bucket with S3 appear in the File System only after the bucket is read again, which the console's "Read the bucket again" button does.
 
 ## Example Usage
 
@@ -33,10 +33,10 @@ resource "phron_file_system" "shared" {
 
 ### Required
 
-- `bucket` (String) The full name (`phron_storage_bucket.full_name`) of an existing bucket of the Organization's Object Storage in this Workspace and Location. One bucket serves one File System at a time. The bucket and its objects are kept when the File System is destroyed. Changing it replaces the File System.
+- `bucket` (String) The full name (`phron_storage_bucket.full_name`) of an existing bucket of the Organization's Object Storage in this Workspace and Location. One bucket serves one File System at a time. Phron turns versioning on in the bucket and expires its noncurrent versions after 7 days when the File System is created. The bucket and its objects are kept when the File System is destroyed. Changing it replaces the File System.
 - `cache_size_gib` (Number) The reserved cache in GiB: 50 to 2040 in steps of 10, or 2048. It is billed by the hour whether it is full or not. Changing it resizes the File System in place, and Mounted Servers keep working; a shrink is refused when the files in the cache would not fit the smaller size.
 - `location` (String) The Location id it is in, for good: `fsn1` or `hel1` (see `data.phron_locations`). Only Servers of that Location can mount it. Changing it replaces the File System.
-- `name` (String) The name, 1 to 63 characters, unique among the Workspace's File Systems. The default mount path is `/mnt/<name>`. Changing it replaces the File System.
+- `name` (String) The name, 1 to 63 characters, unique among the Workspace's File Systems, without spaces around it. The default mount path is `/mnt/<name>`. Changing it replaces the File System.
 
 ### Optional
 
