@@ -3,12 +3,12 @@
 page_title: "phron_file_system_mount Resource - phron"
 subcategory: ""
 description: |-
-  A Mount: a Phron File System (phron_file_system) attached to one Server at a path. The Server mounts the File System at its next start, and Phron installs and keeps running the client that does it. The Server must be in the File System's Workspace and Location, and it must be stopped to attach and to detach: this provider does not stop a Server for you, so stop it first (in the console, or with the API's StopServer), or the apply is refused. Attaching the Server also attaches it to the File System's Private Network, which counts against the Server's limit of networks.
+  A Mount: a Phron File System (phron_file_system) attached to one Server at a path. The Server mounts the File System at its next start, and Phron installs and keeps running the client that does it. The Server must be in the File System's Workspace and Location, and it must be stopped to attach and to detach: this provider does not stop a Server for you, so stop it first (in the console, or with the API's StopServer), or the apply is refused. Attaching the Server also attaches it to the File System's Private Network, which counts against the Server's limit of networks. Destroying the Mount takes the Server off that network again, so the File System can then be destroyed.
 ---
 
 # phron_file_system_mount (Resource)
 
-A Mount: a Phron File System (`phron_file_system`) attached to one Server at a path. The Server mounts the File System at its next start, and Phron installs and keeps running the client that does it. The Server must be in the File System's Workspace and Location, and it must be **stopped** to attach and to detach: this provider does not stop a Server for you, so stop it first (in the console, or with the API's `StopServer`), or the apply is refused. Attaching the Server also attaches it to the File System's Private Network, which counts against the Server's limit of networks.
+A Mount: a Phron File System (`phron_file_system`) attached to one Server at a path. The Server mounts the File System at its next start, and Phron installs and keeps running the client that does it. The Server must be in the File System's Workspace and Location, and it must be **stopped** to attach and to detach: this provider does not stop a Server for you, so stop it first (in the console, or with the API's `StopServer`), or the apply is refused. Attaching the Server also attaches it to the File System's Private Network, which counts against the Server's limit of networks. Destroying the Mount takes the Server off that network again, so the File System can then be destroyed.
 
 ## Example Usage
 
