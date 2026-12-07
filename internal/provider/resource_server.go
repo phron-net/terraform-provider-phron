@@ -103,7 +103,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Optional:    true,
 				ElementType: types.StringType,
 				Description: "Create the Server to install a system of your own: its disk is empty (of the size's disk) and these installer images (phron_custom_operating_system with kind \"install_media\", at most 2, in the order given) are attached as CD-ROMs, so it boots the first one when the disk has nothing to boot. Each must be READY and in the Server's Workspace and Location. The Server has no cloud-init: no SSH key is installed (ssh_key_ids may be empty), user_data is refused, and the installer configures its network itself (DHCPv6 and router advertisements; the Debian netinst installer needs its address typed in). Exactly one of operating_system_id, custom_operating_system_id and install_media_ids is required. " +
-					"Changing it attaches and detaches installer images in place, in any power state: an added image appears in a running guest at once, a removed one is ejected at once, and the Server boots from an attached image at its next start. Images in both lists stay as they are; detaching goes first, so a swap of the two slots works. The attribute is not read back: install_media shows what is attached now.",
+					"Changing it attaches and detaches installer images in place, in any power state: a stopped Server boots with the change at its next start, and a running one keeps the images it started with until its next restart (Phron applies the change then). Images in both lists stay as they are; detaching goes first, so a swap of the two slots works. The attribute is not read back: install_media shows what is attached now.",
 			},
 			"firmware": schema.StringAttribute{
 				Optional:      true,

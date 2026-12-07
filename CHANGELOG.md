@@ -2,7 +2,7 @@
 
 ## 0.23.0
 
-- `phron_server` `install_media_ids` changes in place: adding an installer image attaches it and removing one detaches it, in any power state. An added image appears in a running guest at once, a removed one is ejected at once, and the Server boots from an attached image at its next start. Changing the list no longer replaces the Server. Detaching goes first, so a swap of the two slots works. The attribute is still not read back (`install_media` shows what is attached now).
+- `phron_server` `install_media_ids` changes in place: adding an installer image attaches it and removing one detaches it, in any power state. A stopped Server boots with the change at its next start; a running one keeps the images it started with until its next restart. Changing the list no longer replaces the Server. Detaching goes first, so a swap of the two slots works. The attribute is still not read back (`install_media` shows what is attached now).
 - Requires `github.com/phron-net/api` v0.38.0.
 
 ## 0.22.0
