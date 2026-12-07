@@ -28,8 +28,9 @@ const (
 
 // Clients holds the typed API clients every resource and data source uses.
 type Clients struct {
-	Server  phronv1connect.ServerServiceClient
-	Storage phronv1connect.StorageServiceClient
+	Server     phronv1connect.ServerServiceClient
+	Storage    phronv1connect.StorageServiceClient
+	FileSystem phronv1connect.FileSystemServiceClient
 }
 
 // NewClients builds the clients over httpClient. The API is plain Connect
@@ -37,8 +38,9 @@ type Clients struct {
 func NewClients(httpClient connect.HTTPClient, endpoint string) *Clients {
 	endpoint = strings.TrimRight(endpoint, "/")
 	return &Clients{
-		Server:  phronv1connect.NewServerServiceClient(httpClient, endpoint, connect.WithProtoJSON()),
-		Storage: phronv1connect.NewStorageServiceClient(httpClient, endpoint, connect.WithProtoJSON()),
+		Server:     phronv1connect.NewServerServiceClient(httpClient, endpoint, connect.WithProtoJSON()),
+		Storage:    phronv1connect.NewStorageServiceClient(httpClient, endpoint, connect.WithProtoJSON()),
+		FileSystem: phronv1connect.NewFileSystemServiceClient(httpClient, endpoint, connect.WithProtoJSON()),
 	}
 }
 
@@ -184,6 +186,8 @@ func (p *phronProvider) Resources(_ context.Context) []func() resource.Resource 
 		NewStorageKeyResource,
 		NewDedicatedStorageResource,
 		NewDedicatedStorageBlocksResource,
+		NewFileSystemResource,
+		NewFileSystemMountResource,
 	}
 }
 

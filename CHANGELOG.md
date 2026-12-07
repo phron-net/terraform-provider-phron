@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0
+
+- New resources `phron_file_system` and `phron_file_system_mount`: a Phron File System, one shared file tree with file locks and in-place writes over a bucket of Object Storage, and its Mounts on Servers of the same Workspace and Location. A File System is made over an existing bucket and waits until it is active. `cache_size_gib` resizes it in place (50 to 2040 GiB in steps of 10, or 2048); a shrink the files would not fit is refused. Destroying it removes the cache and keeps the bucket and its objects, and it is refused while files are not yet copied to the bucket. A Mount is attached to a stopped Server, at `/mnt/<name>` unless `path` says otherwise; this provider does not stop a Server, so the apply is refused for a running one. Import: `phron_file_system` by its id, `phron_file_system_mount` by `<file system id>/<mount id>`.
+- Requires `github.com/phron-net/api` v0.42.0.
+
 ## 0.23.0
 
 - `phron_server` `install_media_ids` changes in place: adding an installer image attaches it and removing one detaches it, in any power state. A stopped Server boots with the change at its next start; a running one keeps the images it started with until its next restart. Changing the list no longer replaces the Server. Detaching goes first, so a swap of the two slots works. The attribute is still not read back (`install_media` shows what is attached now).
