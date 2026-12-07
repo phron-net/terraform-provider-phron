@@ -120,7 +120,7 @@ func (r *dedicatedStorageResource) Schema(_ context.Context, _ resource.SchemaRe
 			},
 			"state": schema.StringAttribute{
 				Computed:    true,
-				Description: "The storage state, for example \"active\" or \"writes_blocked\".",
+				Description: "The storage state, for example \"active\" or \"frozen\" (its access is blocked and its data is kept, while the Workspace's balance or a spending limit stops it).",
 			},
 			"reserved_bytes": schema.Int64Attribute{
 				Computed:      true,

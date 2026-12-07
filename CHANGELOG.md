@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.1
+
+- Documentation only. `phron_dedicated_storage`'s `state` example is now `frozen`, the state the API uses where it used `writes_blocked`. `phron_file_system`'s `discard_unexported_files` says that a file whose data had not been copied can remain in the bucket as an empty object.
+- Requires `github.com/phron-net/api` v0.44.0 (unchanged).
+
 ## 0.25.0
 
 - `phron_file_system` takes `accepted_hourly_price` and `accepted_currency`, both required, as `phron_dedicated_storage` takes its fee: the create, and a resize (a change of `cache_size_gib`), are refused when the price in force differs from the one accepted. A change of the accepted price alone only updates the state. Read the price with the new data source `phron_file_system_quote` (its `hourly_price` is the value to pass; the plan shows it).
