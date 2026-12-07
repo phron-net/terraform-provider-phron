@@ -55,7 +55,7 @@ resource "phron_file_system" "shared" {
 
 ### Optional
 
-- `discard_unexported_files` (Boolean) Whether destroying the File System deletes the files that are not yet copied to the bucket. **true deletes them for good**: they exist only in the cache, so they are lost. The bucket and the files already in it are kept. The default, false, makes a destroy wait until those files are copied; the API refuses it while they are not. The destroy reads this value from the state, so set it to true and apply first (that apply changes nothing in Phron), then destroy.
+- `discard_unexported_files` (Boolean) Whether destroying the File System deletes the files that are not yet copied to the bucket. **true deletes them for good**: they exist only in the cache, so they are lost. The bucket and the files already in it are kept, and a file whose data had not been copied can remain in the bucket as an empty object. The default, false, makes a destroy wait until those files are copied; the API refuses it while they are not. The destroy reads this value from the state, so set it to true and apply first (that apply changes nothing in Phron), then destroy.
 - `workspace_id` (String) The Workspace it belongs to, for good. Leave it out for the Organization's default Workspace (an empty value is refused). Changing it replaces the File System.
 
 ### Read-Only

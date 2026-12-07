@@ -78,7 +78,7 @@ resource "phron_storage_key" "backup_writer" {
 - `region` (String) The S3 signing region of the Location, for example "eu-fsn-1".
 - `request_id` (String) The idempotency key the provider sent with the create, so a retried create cannot make a second storage.
 - `reserved_bytes` (Number) The usable bytes of all the blocks bought for this storage together: the create's blocks and every phron_dedicated_storage_blocks purchase. Billed at the storage rate whether they are filled or not.
-- `state` (String) The storage state, for example "active" or "writes_blocked".
+- `state` (String) The storage state, for example "active" or "frozen" (its access is blocked and its data is kept, while the Workspace's balance or a spending limit stops it).
 
 ## Import
 
