@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.27.0
+
+- New resource and data source `phron_load_balancer`: a Phron Load Balancer, a TCP load balancer with one public IPv6 address of its own for as long as it exists, that spreads connections over Servers of its Workspace and Location. `name`, `type` (`lb11`, `lb21`, `lb31`), `algorithm` (`round_robin`, `least_connections`, `source_hash`), the `listener` blocks (port, target port, PROXY protocol, health check) and `target_server_ids` change in place; `location` and `workspace_id` replace it. Creating it waits until it is active. The address (`ipv6_address`) is fixed for its life. Destroying it gives the address up and leaves the target Servers as they are. Import: by its id. The data source reads one load balancer by `id`.
+- Requires `github.com/phron-net/api` v0.51.0.
+
 ## 0.26.0
 
 - `phron_server` takes `private_network_allowed_addresses`: for each Private Network in `private_network_ids`, up to 16 extra addresses the Server's interface on that network may send from and receive at, so keepalived, kube-vip or MetalLB in layer 2 mode can move a shared address between Servers (list the same address on each Server that may hold it). It is set once the Server runs and changes in place, on a running Server too, with no restart; the platform does not set the address up in the guest. An address the platform refuses (outside the network's ranges, the network, broadcast or gateway address, or an address a Server has) fails the apply with a sentence that names it. A refresh reads it back for the networks the configuration names, and shows an allowed address added outside Terraform as a difference.
