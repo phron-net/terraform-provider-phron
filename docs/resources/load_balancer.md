@@ -80,10 +80,10 @@ Required:
 
 Optional:
 
-- `health_check` (Block, Optional) How the load balancer decides that a target can take this listener's connections. Leave the block out for a TCP connect check to the target port. (see [below for nested schema](#nestedblock--listener--health_check))
+- `health_check` (Attributes) How the load balancer decides that a target can take this listener's connections. Leave it out for a TCP connect check to the target port. (see [below for nested schema](#nestedatt--listener--health_check))
 - `proxy_protocol` (String) Tells the target the client's address with the PROXY protocol: `v1` or `v2`. The target's software must expect it. Leave it out to send no PROXY header (the default); `none` is not accepted, because the API's answer for it is the same as leaving it out.
 
-<a id="nestedblock--listener--health_check"></a>
+<a id="nestedatt--listener--health_check"></a>
 ### Nested Schema for `listener.health_check`
 
 Required:
