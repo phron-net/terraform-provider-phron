@@ -215,10 +215,9 @@ func (r *loadBalancerResource) Schema(_ context.Context, _ resource.SchemaReques
 								"`none` is not accepted, because the API's answer for it is the same as leaving it out.",
 							Validators: []validator.String{stringvalidator.OneOf("v1", "v2")},
 						},
-					},
-					Blocks: map[string]schema.Block{
-						"health_check": schema.SingleNestedBlock{
-							Description: "How the load balancer decides that a target can take this listener's connections. Leave the block out for a TCP connect check to the target port.",
+						"health_check": schema.SingleNestedAttribute{
+							Optional:    true,
+							Description: "How the load balancer decides that a target can take this listener's connections. Leave it out for a TCP connect check to the target port.",
 							Attributes: map[string]schema.Attribute{
 								"protocol": schema.StringAttribute{
 									Required:    true,
