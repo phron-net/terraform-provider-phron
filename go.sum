@@ -136,8 +136,6 @@ github.com/mitchellh/reflectwalk v1.0.2 h1:G2LzWKi524PWgd3mLHV8Y5k7s6XUvT0Gef6zx
 github.com/mitchellh/reflectwalk v1.0.2/go.mod h1:mSTlrgnPZtwu0c4WaC2kGObEpuNDbx0jmZXqmk4esnw=
 github.com/oklog/run v1.2.0 h1:O8x3yXwah4A73hJdlrwo/2X6J62gE5qTMusH0dvz60E=
 github.com/oklog/run v1.2.0/go.mod h1:mgDbKRSwPhJfesJ4PntqFUbKQRZ50NgmZTSPlFA0YFk=
-github.com/phron-net/api v0.46.0 h1:MdwYDQISJ+HTX0N6Lw/x6X3ahXVGy05LWrt+I0uOgPo=
-github.com/phron-net/api v0.46.0/go.mod h1:GHKChv3KMTmRXu3VnBvNIUWz9R9Lp9UORrHvNWI6Ol4=
 github.com/phron-net/api v0.51.0 h1:OSwJzy+84klnJgVi+yvihcvyqr2ONcpEpCxwb1+LGww=
 github.com/phron-net/api v0.51.0/go.mod h1:GHKChv3KMTmRXu3VnBvNIUWz9R9Lp9UORrHvNWI6Ol4=
 github.com/pjbgf/sha1cd v0.3.2 h1:a9wb0bp1oC2TGwStyn0Umc/IGKQnEgF0vVaZ8QF8eo4=
