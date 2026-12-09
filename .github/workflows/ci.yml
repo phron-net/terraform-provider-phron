@@ -15,10 +15,10 @@ jobs:
     # GitHub-hosted: this is a public repository.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: "1.27.3"
+          go-version: "1.27.4"
       - name: gofmt
         run: |
           out=$(gofmt -l .)
@@ -38,22 +38,22 @@ jobs:
   release-dry-run:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: "1.27.3"
+          go-version: "1.27.4"
       - name: throwaway signing key
         id: key
         run: |
           gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key "Release dry run <dry-run@example.com>" rsa4096 sign never
           fpr=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
           echo "fingerprint=$fpr" >> "$GITHUB_OUTPUT"
-      - uses: goreleaser/goreleaser-action@v7.3.0
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
-          version: v2.20.2
+          version: v2.20.4
           args: release --snapshot --clean --skip=publish
         env:
           GPG_FINGERPRINT: ${{ steps.key.outputs.fingerprint }}
