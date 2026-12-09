@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.0
 
 - New resource `phron_server_bmc`: a Server's virtual BMC, a Redfish endpoint for bare-metal provisioning tools such as Metal3 (power, one-time boot device, virtual media). Creating it turns the BMC on and destroying it turns it off; `server_id` replaces it. `address` is the Redfish service root (`https://<server id>.bmc.phron.net/redfish/v1/`), `username` the login name, and `password` (sensitive) the password the API returns once, kept in the state. Any change of `rotate_triggers` issues a new password without turning the BMC off. Import: by the Server id; the password is not readable from the API, so rotate it after an import.
 - Requires `github.com/phron-net/api` v0.54.0.
