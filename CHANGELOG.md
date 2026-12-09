@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.0
+
+- `phron_server` takes `private_network_boot_urls`: for each Private Network in `private_network_ids`, the boot URL the Server's firmware downloads when it boots from the network on that interface, for a boot server of yours on the network (`http://`, `https://` or `tftp://`, a host, at most 255 bytes, no user name or password, for example `http://10.0.0.2/boot.ipxe`). The network's own DHCP answer carries it, so the boot server needs no DHCP of its own. It is set once the Server runs and offered from the Server's next start (a network boot through the Server's virtual BMC starts it). The Server's firmware tries its public interface first, which can add a minute or two. An empty string, or a network left out of the map, keeps no boot URL; a refresh reads it back for the networks the configuration names.
+- Requires `github.com/phron-net/api` v0.55.0.
+
 ## 0.28.0
 
 - New resource `phron_server_bmc`: a Server's virtual BMC, a Redfish endpoint for bare-metal provisioning tools such as Metal3 (power, one-time boot device, virtual media). Creating it turns the BMC on and destroying it turns it off; `server_id` replaces it. `address` is the Redfish service root (`https://<server id>.bmc.phron.net/redfish/v1/`), `username` the login name, and `password` (sensitive) the password the API returns once, kept in the state. Any change of `rotate_triggers` issues a new password without turning the BMC off. Import: by the Server id; the password is not readable from the API, so rotate it after an import.
