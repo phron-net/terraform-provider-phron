@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New resource `phron_server_bmc`: a Server's virtual BMC, a Redfish endpoint for bare-metal provisioning tools such as Metal3 (power, one-time boot device, virtual media). Creating it turns the BMC on and destroying it turns it off; `server_id` replaces it. `address` is the Redfish service root (`https://<server id>.bmc.phron.net/redfish/v1/`), `username` the login name, and `password` (sensitive) the password the API returns once, kept in the state. Any change of `rotate_triggers` issues a new password without turning the BMC off. Import: by the Server id; the password is not readable from the API, so rotate it after an import.
+- Requires `github.com/phron-net/api` v0.54.0.
+
 ## 0.27.0
 
 - New resource and data source `phron_load_balancer`: a Phron Load Balancer, a TCP load balancer with one public IPv6 address of its own for as long as it exists, that spreads connections over Servers of its Workspace and Location. `name`, `type` (`lb11`, `lb21`, `lb31`), `algorithm` (`round_robin`, `least_connections`, `source_hash`), the `listener` blocks (port, target port, PROXY protocol, health check) and `target_server_ids` change in place; `location` and `workspace_id` replace it. Creating it waits until it is active. The address (`ipv6_address`) is fixed for its life. Destroying it gives the address up and leaves the target Servers as they are. Import: by its id. The data source reads one load balancer by `id`.
