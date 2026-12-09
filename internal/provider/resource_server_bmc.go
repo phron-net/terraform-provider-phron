@@ -73,10 +73,11 @@ func (r *serverBmcResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				PlanModifiers: keep,
 			},
 			"password": schema.StringAttribute{
-				Computed:      true,
-				Sensitive:     true,
-				Description:   "The BMC password, as the API returned it when the BMC was turned on or last rotated. Empty after an import: rotate to set it.",
-				PlanModifiers: keep,
+				Computed:    true,
+				Sensitive:   true,
+				Description: "The BMC password, as the API returned it when the BMC was turned on or last rotated. Empty after an import: rotate to set it.",
+				// No UseStateForUnknown: a rotation (a changed rotate_triggers) writes a new value, and a plan that kept the old one
+				// makes Terraform refuse the apply as inconsistent. Update keeps the state's value when nothing rotates.
 			},
 		},
 	}
