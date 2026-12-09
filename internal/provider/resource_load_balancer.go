@@ -221,8 +221,8 @@ func (r *loadBalancerResource) Schema(_ context.Context, _ resource.SchemaReques
 							Attributes: map[string]schema.Attribute{
 								"protocol": schema.StringAttribute{
 									Required:    true,
-									Description: "`tcp`: a TCP connection to the target port must succeed. `http`: an HTTP GET of `http_path` on the target port must answer with a 2xx or 3xx status.",
-									Validators:  []validator.String{stringvalidator.OneOf("tcp", "http")},
+									Description: "`http`: an HTTP GET of `http_path` on the target port must answer with a 2xx or 3xx status. To check with a TCP connection instead, leave the `health_check` block out.",
+									Validators:  []validator.String{stringvalidator.OneOf("http")},
 								},
 								"http_path": schema.StringAttribute{
 									Optional:    true,
@@ -357,7 +357,9 @@ func listenerValues(ls []*phronv1.LoadBalancerListener, explicit bool) []attr.Va
 			}
 		}
 		hc := types.ObjectNull(lbHealthCheckAttrTypes)
-		if h := l.GetHealthCheck(); h != nil || explicit {
+		// The API echoes a TCP connect check on a listener that has none: for the resource that is the same as leaving the block out,
+		// so only an HTTP check is set there (the data source shows the TCP check as "tcp").
+		if h := l.GetHealthCheck(); explicit || h.GetProtocol() == phronv1.LoadBalancerHealthCheckProtocol_LOAD_BALANCER_HEALTH_CHECK_PROTOCOL_HTTP {
 			word, hcPath := "tcp", types.StringNull()
 			if h.GetProtocol() == phronv1.LoadBalancerHealthCheckProtocol_LOAD_BALANCER_HEALTH_CHECK_PROTOCOL_HTTP {
 				word = "http"
