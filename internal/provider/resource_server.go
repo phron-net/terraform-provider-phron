@@ -53,6 +53,7 @@ type serverModel struct {
 	SSHKeyIDs               types.Set    `tfsdk:"ssh_key_ids"`
 	PrivateNetworkIDs       types.Set    `tfsdk:"private_network_ids"`
 	PrivateNetworkAllowed   types.Map    `tfsdk:"private_network_allowed_addresses"`
+	PrivateNetworkBootURLs  types.Map    `tfsdk:"private_network_boot_urls"`
 	Location                types.String `tfsdk:"location"`
 	WorkspaceID             types.String `tfsdk:"workspace_id"`
 	Tier                    types.String `tfsdk:"tier"`
@@ -145,6 +146,13 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					"Use it for an address that moves between Servers (keepalived, kube-vip, MetalLB in layer 2 mode): list the same address on every Server that may hold it. " +
 					"The platform refuses, naming the address, one that is the network's address, broadcast address or gateway (.1), an address a Server of the network has, or one outside the ranges. " +
 					"It is set after the Server runs and changed in place, on a running Server too, without a restart; it does not set the address up in the guest. A network left out of the map keeps no allowed addresses.",
+			},
+			"private_network_boot_urls": schema.MapAttribute{
+				Optional:    true,
+				ElementType: types.StringType,
+				Description: "Boot URLs of the Server's Private Network interfaces, keyed by the id of a network in private_network_ids: the file the Server's firmware downloads when it boots from the network on that interface, for a boot server of yours on the network. " +
+					"An http://, https:// or tftp:// URL that names a host, at most 255 bytes, with no user name or password, for example http://10.0.0.2/boot.ipxe. The network's own DHCP answer carries it, so the boot server needs no DHCP of its own. " +
+					"It is set after the Server runs and offered from the Server's next start (a network boot through the Server's virtual BMC starts it). The Server's firmware tries its public interface first, which can add a minute or two. An empty string, or a network left out of the map, keeps no boot URL.",
 			},
 			"location": schema.StringAttribute{
 				Required:      true,
@@ -276,6 +284,17 @@ func (r *serverResource) ValidateConfig(ctx context.Context, req resource.Valida
 				if !slices.Contains(ids, network) {
 					resp.Diagnostics.AddAttributeError(path.Root("private_network_allowed_addresses"), "Not a network of this Server",
 						fmt.Sprintf("private_network_allowed_addresses names %q, which is not in private_network_ids.", network))
+				}
+			}
+		}
+	}
+	if !m.PrivateNetworkBootURLs.IsNull() && !m.PrivateNetworkBootURLs.IsUnknown() && !m.PrivateNetworkIDs.IsUnknown() {
+		ids, err := setToStrings(ctx, m.PrivateNetworkIDs)
+		if err == nil {
+			for network := range m.PrivateNetworkBootURLs.Elements() {
+				if !slices.Contains(ids, network) {
+					resp.Diagnostics.AddAttributeError(path.Root("private_network_boot_urls"), "Not a network of this Server",
+						fmt.Sprintf("private_network_boot_urls names %q, which is not in private_network_ids.", network))
 				}
 			}
 		}
@@ -425,6 +444,7 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 		m.SSHKeyIDs = stringsToSet(keys)
 	}
 	m.PrivateNetworkAllowed = readAllowedAddresses(ctx, m.PrivateNetworkAllowed, s)
+	m.PrivateNetworkBootURLs = readBootURLs(ctx, m.PrivateNetworkBootURLs, s)
 }
 
 // waitServer polls GetServer until done reports true. A DELETED or FAILED
@@ -534,6 +554,9 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 	if err := r.doAllowedAddresses(ctx, m, &serverModel{}); err != nil {
 		return err
 	}
+	if err := r.doBootURLs(ctx, m, &serverModel{}); err != nil {
+		return err
+	}
 	if !enrol {
 		return nil
 	}
@@ -602,6 +625,9 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 	wantUplink := plan.Uplink.ValueString()
 	wantBackups := plan.ScheduledDiskBackups.ValueBool()
 	if err := r.doAllowedAddresses(ctx, plan, prior); err != nil {
+		return err
+	}
+	if err := r.doBootURLs(ctx, plan, prior); err != nil {
 		return err
 	}
 	if err := r.doInstallMedia(ctx, plan, prior); err != nil {
@@ -863,6 +889,101 @@ func (r *serverResource) setAllowedAddresses(ctx context.Context, serverID, netw
 			ServerId:         serverID,
 			PrivateNetworkId: networkID,
 			AllowedAddresses: list,
+		}))
+		return err
+	})
+}
+
+// bootURLsOf reads private_network_boot_urls: network id to its boot URL ("" for none).
+func bootURLsOf(ctx context.Context, m types.Map) (map[string]string, error) {
+	out := map[string]string{}
+	if m.IsNull() || m.IsUnknown() {
+		return out, nil
+	}
+	var raw map[string]types.String
+	if d := m.ElementsAs(ctx, &raw, false); d.HasError() {
+		return nil, fmt.Errorf("reading private_network_boot_urls: %s", d.Errors()[0].Detail())
+	}
+	for network, url := range raw {
+		out[network] = strings.TrimSpace(url.ValueString())
+	}
+	return out, nil
+}
+
+// bootURLsValue is the attribute's value for a map from network id to boot URL.
+func bootURLsValue(in map[string]string) types.Map {
+	elems := make(map[string]attr.Value, len(in))
+	for network, url := range in {
+		elems[network] = types.StringValue(url)
+	}
+	return types.MapValueMust(types.StringType, elems)
+}
+
+// readBootURLs is what a refresh sets: a network the configuration or the state names, with what the platform has for it
+// (an empty string when none), and any other network that has a boot URL, so a change made outside Terraform shows as a
+// difference. Null stays null while no network has one and none is named.
+func readBootURLs(ctx context.Context, prior types.Map, s *phronv1.Server) types.Map {
+	known, err := bootURLsOf(ctx, prior)
+	if err != nil {
+		return prior
+	}
+	out := map[string]string{}
+	for network := range known {
+		out[network] = ""
+	}
+	for _, n := range s.GetPrivateNetworks() {
+		url := n.GetBootUrl()
+		if _, named := known[n.GetPrivateNetworkId()]; named || url != "" {
+			out[n.GetPrivateNetworkId()] = url
+		}
+	}
+	if len(out) == 0 && prior.IsNull() {
+		return prior
+	}
+	return bootURLsValue(out)
+}
+
+// doBootURLs sets the boot URLs the plan has and the prior state lacks or differs in, and removes those a network no longer
+// names. UpdatePrivateNetworkAttachment replaces the allowed addresses whole, so each call carries the plan's list for that
+// network. The API takes a boot URL in any power state of a built Server and offers it from the Server's next start.
+func (r *serverResource) doBootURLs(ctx context.Context, plan *serverModel, prior *serverModel) error {
+	want, err := bootURLsOf(ctx, plan.PrivateNetworkBootURLs)
+	if err != nil {
+		return err
+	}
+	had, err := bootURLsOf(ctx, prior.PrivateNetworkBootURLs)
+	if err != nil {
+		return err
+	}
+	allowed, err := allowedAddressesOf(ctx, plan.PrivateNetworkAllowed)
+	if err != nil {
+		return err
+	}
+	for network, url := range want {
+		if url == had[network] {
+			continue
+		}
+		if err := r.setBootURL(ctx, plan.ID.ValueString(), network, allowed[network], url); err != nil {
+			return err
+		}
+	}
+	for network, url := range had {
+		if _, kept := want[network]; !kept && url != "" {
+			if err := r.setBootURL(ctx, plan.ID.ValueString(), network, allowed[network], ""); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (r *serverResource) setBootURL(ctx context.Context, serverID, networkID string, allowed []string, url string) error {
+	return retryUnavailable(ctx, func() error {
+		_, err := r.clients.Server.UpdatePrivateNetworkAttachment(ctx, connect.NewRequest(&phronv1.UpdatePrivateNetworkAttachmentRequest{
+			ServerId:         serverID,
+			PrivateNetworkId: networkID,
+			AllowedAddresses: allowed,
+			BootUrl:          &url,
 		}))
 		return err
 	})

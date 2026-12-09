@@ -131,6 +131,9 @@ func (f *fakeServerService) UpdatePrivateNetworkAttachment(_ context.Context, re
 	for _, n := range s.PrivateNetworks {
 		if n.GetPrivateNetworkId() == req.Msg.GetPrivateNetworkId() {
 			n.AllowedAddresses = req.Msg.GetAllowedAddresses()
+			if req.Msg.BootUrl != nil {
+				n.BootUrl = req.Msg.GetBootUrl()
+			}
 			return connect.NewResponse(&phronv1.UpdatePrivateNetworkAttachmentResponse{}), nil
 		}
 	}
@@ -654,5 +657,93 @@ func TestServerAllowedAddresses(t *testing.T) {
 	}
 	if _, err := r.doRead(ctx, &none); err != nil || !none.PrivateNetworkAllowed.IsNull() {
 		t.Fatalf("an unset attribute became %v (%v)", none.PrivateNetworkAllowed, err)
+	}
+}
+
+// Boot URLs are set once the Server runs, with the plan's allowed addresses of the network (the call replaces that list
+// whole), read back for the networks the configuration names (and any other that has one), changed and removed in place,
+// and left alone by a change of the allowed addresses only.
+func TestServerBootURLs(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeServerService()
+	r := &serverResource{clients: newTestClients(t, fake, nil)}
+
+	m := testServerModel()
+	m.PrivateNetworkIDs = stringsToSet([]string{"pn-1", "pn-2"})
+	m.PrivateNetworkAllowed = allowedAddressesValue(map[string][]string{"pn-1": {"10.0.0.50"}})
+	m.PrivateNetworkBootURLs = bootURLsValue(map[string]string{"pn-1": " http://10.0.0.2/boot.ipxe "})
+	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	// One call for the allowed addresses (no boot URL in it), one for the URL carrying the same list.
+	if len(fake.allowedCalls) != 2 {
+		t.Fatalf("create made %d calls: %+v", len(fake.allowedCalls), fake.allowedCalls)
+	}
+	if fake.allowedCalls[0].BootUrl != nil {
+		t.Fatalf("the allowed-addresses call carried a boot URL: %+v", fake.allowedCalls[0])
+	}
+	url := fake.allowedCalls[1]
+	if url.GetPrivateNetworkId() != "pn-1" || url.BootUrl == nil || url.GetBootUrl() != "http://10.0.0.2/boot.ipxe" ||
+		strings.Join(url.GetAllowedAddresses(), ",") != "10.0.0.50" {
+		t.Fatalf("the URL call was %+v", url)
+	}
+
+	// Read keeps the named network and shows what the platform has.
+	read := *m
+	if gone, err := r.doRead(ctx, &read); err != nil || gone {
+		t.Fatalf("read: gone=%v err=%v", gone, err)
+	}
+	got, err := bootURLsOf(ctx, read.PrivateNetworkBootURLs)
+	if err != nil || len(got) != 1 || got["pn-1"] != "http://10.0.0.2/boot.ipxe" {
+		t.Fatalf("read gave %v, %v", got, err)
+	}
+
+	// Unchanged: no call. A new URL on a second network and a changed one each make one; a dropped one removes it.
+	same := *m
+	if err := r.doBootURLs(ctx, &same, m); err != nil || len(fake.allowedCalls) != 2 {
+		t.Fatalf("unchanged: calls=%d err=%v", len(fake.allowedCalls), err)
+	}
+	plan := *m
+	plan.PrivateNetworkBootURLs = bootURLsValue(map[string]string{"pn-1": "tftp://10.0.0.2/boot.ipxe", "pn-2": "http://10.0.0.2/b"})
+	if err := r.doBootURLs(ctx, &plan, m); err != nil || len(fake.allowedCalls) != 4 {
+		t.Fatalf("change: calls=%d err=%v", len(fake.allowedCalls), err)
+	}
+	drop := plan
+	drop.PrivateNetworkBootURLs = bootURLsValue(map[string]string{"pn-2": "http://10.0.0.2/b"})
+	if err := r.doBootURLs(ctx, &drop, &plan); err != nil || len(fake.allowedCalls) != 5 {
+		t.Fatalf("drop: calls=%d err=%v", len(fake.allowedCalls), err)
+	}
+	if last := fake.allowedCalls[4]; last.GetPrivateNetworkId() != "pn-1" || last.BootUrl == nil || last.GetBootUrl() != "" {
+		t.Fatalf("the removal sent %+v", last)
+	}
+
+	// A change of the allowed addresses alone leaves the URL where it is: the call leaves boot_url out.
+	only := *m
+	only.PrivateNetworkAllowed = allowedAddressesValue(map[string][]string{"pn-1": {"10.0.0.51"}})
+	if err := r.doAllowedAddresses(ctx, &only, m); err != nil {
+		t.Fatalf("allowed: %v", err)
+	}
+	if last := fake.allowedCalls[len(fake.allowedCalls)-1]; last.BootUrl != nil {
+		t.Fatalf("an allowed-addresses change carried a boot URL: %+v", last)
+	}
+
+	// A change made outside Terraform: a configuration that names no boot URLs reads the drift back; none leaves it unset.
+	fake.servers["srv-1"].PrivateNetworks[0].BootUrl = "http://10.0.0.9/x"
+	outside := *m
+	outside.PrivateNetworkBootURLs = types.MapNull(types.StringType)
+	if _, err := r.doRead(ctx, &outside); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	got, _ = bootURLsOf(ctx, outside.PrivateNetworkBootURLs)
+	if got["pn-1"] != "http://10.0.0.9/x" {
+		t.Fatalf("drift not read: %v", got)
+	}
+	for _, n := range fake.servers["srv-1"].PrivateNetworks {
+		n.BootUrl = ""
+	}
+	none := *m
+	none.PrivateNetworkBootURLs = types.MapNull(types.StringType)
+	if _, err := r.doRead(ctx, &none); err != nil || !none.PrivateNetworkBootURLs.IsNull() {
+		t.Fatalf("an unset attribute became %v (%v)", none.PrivateNetworkBootURLs, err)
 	}
 }
