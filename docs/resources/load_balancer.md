@@ -88,7 +88,7 @@ Optional:
 
 Required:
 
-- `protocol` (String) `tcp`: a TCP connection to the target port must succeed. `http`: an HTTP GET of `http_path` on the target port must answer with a 2xx or 3xx status.
+- `protocol` (String) `http`: an HTTP GET of `http_path` on the target port must answer with a 2xx or 3xx status. To check with a TCP connection instead, leave the `health_check` block out.
 
 Optional:
 
