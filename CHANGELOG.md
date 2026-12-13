@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.30.0
 
 - The provider now signs in at `https://api.phron.net/oauth/token` with only the client ID and secret. The provider settings `project_id` and `scope` and the environment variables `PHRON_PROJECT_ID` and `PHRON_SCOPE` are removed; a configuration that sets them must drop them. `token_url` / `PHRON_TOKEN_URL` stay.
 
