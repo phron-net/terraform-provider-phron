@@ -23,7 +23,7 @@ import (
 
 const (
 	defaultEndpoint = "https://api.phron.net"
-	defaultTokenURL = "https://auth.atestum.com/oauth/v2/token"
+	defaultTokenURL = "https://api.phron.net/oauth/token"
 )
 
 // Clients holds the typed API clients every resource and data source uses.
@@ -60,8 +60,6 @@ func New(version string) func() provider.Provider {
 type providerModel struct {
 	ClientID     types.String `tfsdk:"client_id"`
 	ClientSecret types.String `tfsdk:"client_secret"`
-	ProjectID    types.String `tfsdk:"project_id"`
-	Scope        types.String `tfsdk:"scope"`
 	Endpoint     types.String `tfsdk:"endpoint"`
 	TokenURL     types.String `tfsdk:"token_url"`
 }
@@ -83,14 +81,6 @@ func (p *phronProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp
 				Optional:    true,
 				Sensitive:   true,
 				Description: "The API client's client secret. Defaults to the PHRON_CLIENT_SECRET environment variable.",
-			},
-			"project_id": schema.StringAttribute{
-				Optional:    true,
-				Description: "The Phron project id shown in the scope on the console's API clients page. When set, the OAuth scope is built from it. Defaults to the PHRON_PROJECT_ID environment variable. Ignored when scope is set.",
-			},
-			"scope": schema.StringAttribute{
-				Optional:    true,
-				Description: "The complete space-separated OAuth scope, as shown on the console's API clients page. Overrides project_id. Defaults to the PHRON_SCOPE environment variable.",
 			},
 			"endpoint": schema.StringAttribute{
 				Optional:    true,
@@ -119,12 +109,6 @@ func pick(v types.String, env, fallback string) (value string, ok bool) {
 	return fallback, true
 }
 
-// ScopeFor builds the OAuth scope the API requires for a Phron project: the
-// OpenID scope, the project audience and the resource-owner claim.
-func ScopeFor(projectID string) string {
-	return "openid urn:zitadel:iam:org:project:id:" + projectID + ":aud urn:zitadel:iam:user:resourceowner"
-}
-
 func (p *phronProvider) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
 	var cfg providerModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
@@ -134,11 +118,9 @@ func (p *phronProvider) Configure(ctx context.Context, req provider.ConfigureReq
 
 	clientID, ok1 := pick(cfg.ClientID, "PHRON_CLIENT_ID", "")
 	clientSecret, ok2 := pick(cfg.ClientSecret, "PHRON_CLIENT_SECRET", "")
-	projectID, ok3 := pick(cfg.ProjectID, "PHRON_PROJECT_ID", "")
-	scope, ok4 := pick(cfg.Scope, "PHRON_SCOPE", "")
-	endpoint, ok5 := pick(cfg.Endpoint, "PHRON_ENDPOINT", defaultEndpoint)
-	tokenURL, ok6 := pick(cfg.TokenURL, "PHRON_TOKEN_URL", defaultTokenURL)
-	if !(ok1 && ok2 && ok3 && ok4 && ok5 && ok6) {
+	endpoint, ok3 := pick(cfg.Endpoint, "PHRON_ENDPOINT", defaultEndpoint)
+	tokenURL, ok4 := pick(cfg.TokenURL, "PHRON_TOKEN_URL", defaultTokenURL)
+	if !(ok1 && ok2 && ok3 && ok4) {
 		resp.Diagnostics.AddError("Unknown provider configuration",
 			"A provider attribute depends on a value that is not known until apply. Set it from a variable or an environment variable.")
 		return
@@ -149,15 +131,8 @@ func (p *phronProvider) Configure(ctx context.Context, req provider.ConfigureReq
 	if clientSecret == "" {
 		resp.Diagnostics.AddError("Missing client_secret", "Set client_secret or the PHRON_CLIENT_SECRET environment variable.")
 	}
-	if scope == "" && projectID == "" {
-		resp.Diagnostics.AddError("Missing scope",
-			"Set project_id (or PHRON_PROJECT_ID), or the complete scope (or PHRON_SCOPE), both as shown on the console's API clients page.")
-	}
 	if resp.Diagnostics.HasError() {
 		return
-	}
-	if scope == "" {
-		scope = ScopeFor(projectID)
 	}
 
 	// The token source must outlive the request context, so it gets its own.
@@ -167,7 +142,6 @@ func (p *phronProvider) Configure(ctx context.Context, req provider.ConfigureReq
 		ClientID:     clientID,
 		ClientSecret: clientSecret,
 		TokenURL:     tokenURL,
-		Scopes:       strings.Fields(scope),
 	}
 	httpClient := cc.Client(tokenCtx)
 	httpClient.Timeout = 120 * time.Second

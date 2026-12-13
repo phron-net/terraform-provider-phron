@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The provider now signs in at `https://api.phron.net/oauth/token` with only the client ID and secret. The provider settings `project_id` and `scope` and the environment variables `PHRON_PROJECT_ID` and `PHRON_SCOPE` are removed; a configuration that sets them must drop them. `token_url` / `PHRON_TOKEN_URL` stay.
+
 ## 0.29.0
 
 - `phron_server` takes `private_network_boot_urls`: for each Private Network in `private_network_ids`, the boot URL the Server's firmware downloads when it boots from the network on that interface, for a boot server of yours on the network (`http://`, `https://` or `tftp://`, a host, at most 255 bytes, no user name or password, for example `http://10.0.0.2/boot.ipxe`). The network's own DHCP answer carries it, so the boot server needs no DHCP of its own. It is set once the Server runs and offered from the Server's next start (a network boot through the Server's virtual BMC starts it). The Server's firmware tries its public interface first, which can add a minute or two. An empty string, or a network left out of the map, keeps no boot URL; a refresh reads it back for the networks the configuration names.

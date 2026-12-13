@@ -10,9 +10,7 @@ description: |-
 
 ## Credentials
 
-The provider signs in as an **API client**: an OAuth client-credentials machine user of your Organization, created on the console's API clients page (an Organization Admin makes one, picks its Role, and sees the client ID and secret once). The page also shows the project id used in the scope. The Role of the API client decides what the provider may do: a Viewer cannot create or delete anything, and a Developer can manage Servers, SSH keys, buckets and its own keys but cannot delete a bucket (destroying a bucket needs the Admin Role).
-
-Either `project_id` or `scope` is required.
+The provider signs in as an **API client**: an OAuth client-credentials machine user of your Organization, created on the console's API clients page (an Organization Admin makes one, picks its Role, and sees the client ID and secret once). The Role of the API client decides what the provider may do: a Viewer cannot create or delete anything, and a Developer can manage Servers, SSH keys, buckets and its own keys but cannot delete a bucket (destroying a bucket needs the Admin Role).
 
 ## Secrets live in the state
 

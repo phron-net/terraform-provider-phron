@@ -17,18 +17,10 @@ func testAccProtoV6ProviderFactories() map[string]func() (tfprotov6.ProviderServ
 
 func testAccPreCheck(t *testing.T) {
 	t.Helper()
-	for _, v := range []string{"PHRON_CLIENT_ID", "PHRON_CLIENT_SECRET", "PHRON_PROJECT_ID"} {
+	for _, v := range []string{"PHRON_CLIENT_ID", "PHRON_CLIENT_SECRET"} {
 		if os.Getenv(v) == "" {
 			t.Fatalf("%s must be set for acceptance tests", v)
 		}
-	}
-}
-
-func TestScopeFor(t *testing.T) {
-	got := ScopeFor("123")
-	want := "openid urn:zitadel:iam:org:project:id:123:aud urn:zitadel:iam:user:resourceowner"
-	if got != want {
-		t.Fatalf("got %q want %q", got, want)
 	}
 }
 

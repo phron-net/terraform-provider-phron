@@ -44,7 +44,7 @@ func isNotFound(err error) bool {
 func describe(err error) string {
 	var re *oauth2.RetrieveError
 	if errors.As(err, &re) && isAuthFailure(err) {
-		return fmt.Sprintf("the token endpoint refused the API client's credentials (%s). Check client_id, client_secret and project_id (or scope) against the console's API clients page; a deleted client or a rotated secret is refused the same way.", re.ErrorCode)
+		return fmt.Sprintf("the token endpoint refused the API client's credentials (%s). Check client_id and client_secret against the console's API clients page; a deleted client or a rotated secret is refused the same way.", re.ErrorCode)
 	}
 	var ce *connect.Error
 	if errors.As(err, &ce) {

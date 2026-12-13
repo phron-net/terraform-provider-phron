@@ -18,27 +18,18 @@ provider "phron" {} # credentials from the environment, see below
 
 ## Credentials
 
-The provider signs in as an **API client**: an OAuth client-credentials machine user of your Organization, created on the console's API clients page (an Organization Admin makes one, picks its Role and sees the client ID and secret once). The page also shows the project id used in the scope. The Role of the API client decides what the provider may do; a Viewer cannot create or delete anything, and a Developer can manage Servers, SSH keys, buckets and its own keys but cannot delete a bucket (`terraform destroy` of a bucket needs the Admin Role).
+The provider signs in as an **API client**: an OAuth client-credentials machine user of your Organization, created on the console's API clients page (an Organization Admin makes one, picks its Role and sees the client ID and secret once). The Role of the API client decides what the provider may do; a Viewer cannot create or delete anything, and a Developer can manage Servers, SSH keys, buckets and its own keys but cannot delete a bucket (`terraform destroy` of a bucket needs the Admin Role).
 
 | Attribute | Environment variable | Default |
 |---|---|---|
 | `client_id` | `PHRON_CLIENT_ID` | none (required) |
 | `client_secret` (sensitive) | `PHRON_CLIENT_SECRET` | none (required) |
-| `project_id` | `PHRON_PROJECT_ID` | none; builds the scope below |
-| `scope` | `PHRON_SCOPE` | built from `project_id`; overrides it when set |
 | `endpoint` | `PHRON_ENDPOINT` | `https://api.phron.net` |
-| `token_url` | `PHRON_TOKEN_URL` | `https://auth.atestum.com/oauth/v2/token` |
-
-Either `project_id` or `scope` is required. The scope built from the project id is
-
-```
-openid urn:zitadel:iam:org:project:id:<project id>:aud urn:zitadel:iam:user:resourceowner
-```
+| `token_url` | `PHRON_TOKEN_URL` | `https://api.phron.net/oauth/token` |
 
 ```sh
 export PHRON_CLIENT_ID=...
 export PHRON_CLIENT_SECRET=...
-export PHRON_PROJECT_ID=...
 terraform init && terraform apply
 ```
 
