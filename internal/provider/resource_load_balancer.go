@@ -569,6 +569,8 @@ func (r *loadBalancerResource) Update(ctx context.Context, req resource.UpdateRe
 	saveState(ctx, &resp.State, &plan, &resp.Diagnostics)
 }
 
+// Delete deletes the load balancer and does not wait: the API has no DELETING state (LoadBalancerState is
+// PROVISIONING or ACTIVE), so the load balancer is gone when the call answers.
 func (r *loadBalancerResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var m loadBalancerModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
