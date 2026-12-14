@@ -37,7 +37,7 @@ data "phron_server_quote" "web" {
 - `operating_system_id` (String) Also check the size against this Operating System's minimum disk.
 - `own_prefix` (Boolean) Quote the Server with its own IPv6 /64 bought (the own_prefix argument of phron_server): hourly_price then includes own_prefix_hourly_price. A size or series that does not offer one is answered in problems.
 - `series_code` (String) The Server series the price and availability are answered for (availability needs location); empty means the standard series, "I-SPR". An error for a code that is not a series in the Location or one that does not allow the tier.
-- `tier` (String) "shared" (default) or "dedicated".
+- `tier` (String) "shared" (default), "dedicated" or "lite".
 - `uplink` (String) The uplink tier quoted, as the uplink argument of phron_server: "1gbps" (default) or "10gbps". uplink_hourly_price is the tier's fee and uplink_10g_available says whether the 10gbps uplink can be had.
 - `workspace_id` (String) The Workspace the Server would belong to: prices are in the currency of the Wallet that pays for it. Empty means the Organization's default Workspace.
 

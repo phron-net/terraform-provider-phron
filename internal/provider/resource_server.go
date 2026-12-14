@@ -203,7 +203,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Optional:      true,
 				Computed:      true,
 				Default:       stringdefault.StaticString("shared"),
-				Description:   "\"shared\" (default) or \"dedicated\" vCPUs. A Server keeps its tier: changing it replaces the Server.",
+				Description:   "\"shared\" (default), \"dedicated\" or \"lite\" vCPUs. \"lite\" vCPUs share processor time like \"shared\" ones at a lower price, and a Lite Server's memory may be slower under pressure on its host. A Server keeps its tier: changing it replaces the Server.",
 				PlanModifiers: replace,
 			},
 			"vcpus": schema.Int64Attribute{
@@ -350,13 +350,18 @@ func tierToProto(s string) (phronv1.ServerTier, error) {
 		return phronv1.ServerTier_SERVER_TIER_SHARED, nil
 	case "dedicated":
 		return phronv1.ServerTier_SERVER_TIER_DEDICATED, nil
+	case "lite":
+		return phronv1.ServerTier_SERVER_TIER_LITE, nil
 	}
-	return phronv1.ServerTier_SERVER_TIER_UNSPECIFIED, fmt.Errorf("tier must be \"shared\" or \"dedicated\", got %q", s)
+	return phronv1.ServerTier_SERVER_TIER_UNSPECIFIED, fmt.Errorf("tier must be \"shared\", \"dedicated\" or \"lite\", got %q", s)
 }
 
 func tierFromProto(t phronv1.ServerTier) string {
-	if t == phronv1.ServerTier_SERVER_TIER_DEDICATED {
+	switch t {
+	case phronv1.ServerTier_SERVER_TIER_DEDICATED:
 		return "dedicated"
+	case phronv1.ServerTier_SERVER_TIER_LITE:
+		return "lite"
 	}
 	return "shared"
 }

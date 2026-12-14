@@ -471,6 +471,12 @@ func TestTierMapping(t *testing.T) {
 	if got, _ := tierToProto("dedicated"); got != phronv1.ServerTier_SERVER_TIER_DEDICATED {
 		t.Fatalf("got %v", got)
 	}
+	if got, _ := tierToProto("lite"); got != phronv1.ServerTier_SERVER_TIER_LITE {
+		t.Fatalf("got %v", got)
+	}
+	if got := tierFromProto(phronv1.ServerTier_SERVER_TIER_LITE); got != "lite" {
+		t.Fatalf("got %q", got)
+	}
 }
 
 // A configuration that keeps own_prefix = true while the size shrinks below the
