@@ -203,3 +203,24 @@ func TestPlanApplyLoadBalancer(t *testing.T) {
 		t.Fatalf("the load balancer outlived the destroy: %v", fake.lbs)
 	}
 }
+
+// A resize the API refuses leaves the state on what the Server holds (a fresh read), so the next apply sends it again
+// and succeeds once the room is there.
+func TestPlanApplyServerFailedResize(t *testing.T) {
+	fake := newFakeServerService()
+	const web = "phron_server.web"
+	unitTest(t, testAPI{Server: fake},
+		resource.TestStep{Config: serverConfig(serverSize)},
+		resource.TestStep{
+			PreConfig:   func() { fake.resizeExhausted = true },
+			Config:      serverConfig(serverSize + `  uplink = "10gbps"`),
+			ExpectError: regexp.MustCompile(`resource_exhausted`),
+		},
+		resource.TestStep{
+			PreConfig:        func() { fake.resizeExhausted = false },
+			Config:           serverConfig(serverSize + `  uplink = "10gbps"`),
+			ConfigPlanChecks: expectUpdate(web),
+			Check:            resource.TestCheckResourceAttr(web, "uplink", "10gbps"),
+		},
+	)
+}
