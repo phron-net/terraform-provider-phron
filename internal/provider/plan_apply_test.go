@@ -98,6 +98,8 @@ func TestPlanApplyServer(t *testing.T) {
 			Check:            resource.TestCheckResourceAttr(web, "scheduled_disk_backups", "true"),
 		},
 	)
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
 	if len(fake.servers) != 0 {
 		t.Fatalf("the Server outlived the destroy: %v", fake.servers)
 	}
@@ -199,6 +201,8 @@ func TestPlanApplyLoadBalancer(t *testing.T) {
 			),
 		},
 	)
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
 	if len(fake.lbs) != 0 {
 		t.Fatalf("the load balancer outlived the destroy: %v", fake.lbs)
 	}
