@@ -224,3 +224,51 @@ func TestPlanApplyServerFailedResize(t *testing.T) {
 		},
 	)
 }
+
+func fileSystemConfig(cache int) string {
+	return fmt.Sprintf(`
+data "phron_file_system_quote" "fs" {
+  location       = "hel1"
+  cache_size_gib = %[1]d
+}
+
+resource "phron_file_system" "fs" {
+  name                  = "media"
+  location              = "hel1"
+  bucket                = "uploads"
+  cache_size_gib        = %[1]d
+  accepted_hourly_price = data.phron_file_system_quote.fs.hourly_price
+  accepted_currency     = data.phron_file_system_quote.fs.currency
+}
+`, cache)
+}
+
+// A File System is created at the quoted price and resized in place. A resize the platform does not carry out fails and
+// leaves the state on the cache the File System has, so the next apply resizes again.
+func TestPlanApplyFileSystem(t *testing.T) {
+	fake := newFakeFileSystemService()
+	const fs = "phron_file_system.fs"
+	unitTest(t, testAPI{Server: &fakeNetworkServer{}, FileSystem: fake},
+		resource.TestStep{
+			Config: fileSystemConfig(50),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(fs, "state", "active"),
+				resource.TestCheckResourceAttr(fs, "hourly_price", "0.0421"),
+			),
+		},
+		resource.TestStep{
+			PreConfig:   func() { fake.refuseResize = true },
+			Config:      fileSystemConfig(100),
+			ExpectError: regexp.MustCompile(`kept its 50 GiB cache`),
+		},
+		resource.TestStep{
+			PreConfig:        func() { fake.refuseResize = false },
+			Config:           fileSystemConfig(100),
+			ConfigPlanChecks: expectUpdate(fs),
+			Check:            resource.TestCheckResourceAttr(fs, "cache_size_gib", "100"),
+		},
+	)
+	if fake.count() != 0 {
+		t.Fatalf("the File System outlived the destroy")
+	}
+}
