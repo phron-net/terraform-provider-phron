@@ -340,15 +340,21 @@ func (r *serverResource) Configure(_ context.Context, req resource.ConfigureRequ
 }
 
 func (m *serverModel) size() (*phronv1.ServerSize, error) {
-	tier, err := tierToProto(m.Tier.ValueString())
+	return serverSize(m.Tier, m.VCPUs, m.MemoryGiB, m.DiskGiB)
+}
+
+// serverSize is the API's size for a tier word and the vCPUs, memory and disk; the resource and the quote data source
+// both send it.
+func serverSize(tier types.String, vcpus, memoryGiB, diskGiB types.Int64) (*phronv1.ServerSize, error) {
+	t, err := tierToProto(tier.ValueString())
 	if err != nil {
 		return nil, err
 	}
 	return &phronv1.ServerSize{
-		Tier:      tier,
-		Vcpus:     int32(m.VCPUs.ValueInt64()),
-		MemoryGib: int32(m.MemoryGiB.ValueInt64()),
-		DiskGib:   int32(m.DiskGiB.ValueInt64()),
+		Tier:      t,
+		Vcpus:     int32(vcpus.ValueInt64()),
+		MemoryGib: int32(memoryGiB.ValueInt64()),
+		DiskGib:   int32(diskGiB.ValueInt64()),
 	}, nil
 }
 

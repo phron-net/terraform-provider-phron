@@ -27,7 +27,7 @@ resource "phron_server" "web" {
 `, extra)
 }
 
-const serverSize = `
+const serverSizeHCL = `
   vcpus      = 2
   memory_gib = 4
   disk_gib   = 40
@@ -45,7 +45,7 @@ func TestPlanApplyServer(t *testing.T) {
 	const web = "phron_server.web"
 	unitTest(t, testAPI{Server: fake},
 		resource.TestStep{
-			Config: serverConfig(serverSize),
+			Config: serverConfig(serverSizeHCL),
 			Check: resource.ComposeAggregateTestCheckFunc(
 				resource.TestCheckResourceAttr(web, "state", "running"),
 				resource.TestCheckResourceAttr(web, "ipv6_prefix", "2001:db8:1::/64"),
@@ -53,12 +53,12 @@ func TestPlanApplyServer(t *testing.T) {
 			),
 		},
 		resource.TestStep{
-			Config:           serverConfig(serverSize + `  private_network_allowed_addresses = { "pn-1" = ["10.0.0.50"] }`),
+			Config:           serverConfig(serverSizeHCL + `  private_network_allowed_addresses = { "pn-1" = ["10.0.0.50"] }`),
 			ConfigPlanChecks: expectUpdate(web),
 			Check:            resource.TestCheckResourceAttr(web, "private_network_allowed_addresses.pn-1.0", "10.0.0.50"),
 		},
 		resource.TestStep{
-			Config: serverConfig(serverSize + `
+			Config: serverConfig(serverSizeHCL + `
   private_network_allowed_addresses = { "pn-1" = ["10.0.0.51"] }
   private_network_boot_urls         = { "pn-1" = "http://10.0.0.2/boot.ipxe" }`),
 			ConfigPlanChecks: expectUpdate(web),
@@ -112,7 +112,7 @@ func TestPlanApplyServerTenGbpsWithoutRoom(t *testing.T) {
 	fake.uplinkNoRoom = true
 	unitTest(t, testAPI{Server: fake},
 		resource.TestStep{
-			Config:             serverConfig(serverSize + `  uplink = "10gbps"`),
+			Config:             serverConfig(serverSizeHCL + `  uplink = "10gbps"`),
 			ExpectNonEmptyPlan: true,
 			Check:              resource.TestCheckResourceAttr("phron_server.web", "uplink", "10gbps"),
 		},
@@ -124,7 +124,7 @@ func TestPlanApplyServerTenGbpsWithoutRoom(t *testing.T) {
 func TestPlanApplyServerBmc(t *testing.T) {
 	fake := newFakeServerService()
 	cfg := func(trigger string) string {
-		return serverConfig(serverSize) + fmt.Sprintf(`
+		return serverConfig(serverSizeHCL) + fmt.Sprintf(`
 resource "phron_server_bmc" "web" {
   server_id       = phron_server.web.id
   rotate_triggers = { v = %q }
@@ -214,15 +214,15 @@ func TestPlanApplyServerFailedResize(t *testing.T) {
 	fake := newFakeServerService()
 	const web = "phron_server.web"
 	unitTest(t, testAPI{Server: fake},
-		resource.TestStep{Config: serverConfig(serverSize)},
+		resource.TestStep{Config: serverConfig(serverSizeHCL)},
 		resource.TestStep{
 			PreConfig:   func() { fake.mu.Lock(); fake.resizeExhausted = true; fake.mu.Unlock() },
-			Config:      serverConfig(serverSize + `  uplink = "10gbps"`),
+			Config:      serverConfig(serverSizeHCL + `  uplink = "10gbps"`),
 			ExpectError: regexp.MustCompile(`resource_exhausted`),
 		},
 		resource.TestStep{
 			PreConfig:        func() { fake.mu.Lock(); fake.resizeExhausted = false; fake.mu.Unlock() },
-			Config:           serverConfig(serverSize + `  uplink = "10gbps"`),
+			Config:           serverConfig(serverSizeHCL + `  uplink = "10gbps"`),
 			ConfigPlanChecks: expectUpdate(web),
 			Check:            resource.TestCheckResourceAttr(web, "uplink", "10gbps"),
 		},

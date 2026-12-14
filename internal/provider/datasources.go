@@ -255,18 +255,13 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 		resp.Diagnostics.AddError("Invalid uplink", err.Error())
 		return
 	}
-	tier, err := tierToProto(m.Tier.ValueString())
+	size, err := serverSize(m.Tier, m.VCPUs, m.MemoryGiB, m.DiskGiB)
 	if err != nil {
 		resp.Diagnostics.AddError("Invalid tier", err.Error())
 		return
 	}
 	q := &phronv1.QuoteServerRequest{
-		Size: &phronv1.ServerSize{
-			Tier:      tier,
-			Vcpus:     int32(m.VCPUs.ValueInt64()),
-			MemoryGib: int32(m.MemoryGiB.ValueInt64()),
-			DiskGib:   int32(m.DiskGiB.ValueInt64()),
-		},
+		Size:        size,
 		Location:    m.Location.ValueString(),
 		SeriesCode:  m.SeriesCode.ValueString(),
 		WorkspaceId: m.WorkspaceID.ValueString(),
@@ -283,7 +278,7 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 		return
 	}
 	out := res.Msg
-	m.ID = types.StringValue(fmt.Sprintf("%s/%d/%d/%d/%s", tierFromProto(tier), q.Size.Vcpus, q.Size.MemoryGib, q.Size.DiskGib, q.Location))
+	m.ID = types.StringValue(fmt.Sprintf("%s/%d/%d/%d/%s", tierFromProto(size.GetTier()), q.Size.Vcpus, q.Size.MemoryGib, q.Size.DiskGib, q.Location))
 	m.Currency = types.StringValue(out.GetCurrency())
 	m.HourlyPrice = types.StringValue(out.GetPrice().GetHourlyPrice())
 	m.ScheduledDiskBackupHourlyPrice = types.StringValue(out.GetPrice().GetScheduledDiskBackupHourlyPrice())
