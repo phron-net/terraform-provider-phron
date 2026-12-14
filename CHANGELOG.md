@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.0
+
+- `phron_server` and the `phron_server_quote` data source take `tier = "lite"`, the third vCPU kind. Lite vCPUs share processor time like `shared` ones at a lower price, and a Lite Server's memory may be slower under pressure on its host. As with the other tiers, a Server keeps its tier: changing it replaces the Server.
+- Requires `github.com/phron-net/api` v0.67.0.
+
 ## 0.30.0
 
 - The provider now signs in at `https://api.phron.net/oauth/token` with only the client ID and secret. The provider settings `project_id` and `scope` and the environment variables `PHRON_PROJECT_ID` and `PHRON_SCOPE` are removed; a configuration that sets them must drop them. `token_url` / `PHRON_TOKEN_URL` stay.
