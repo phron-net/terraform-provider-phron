@@ -16,7 +16,7 @@ func testAccLoadBalancerConfig(name string, extraListener bool) string {
   listener {
     port        = 80
     target_port = 8080
-    health_check {
+    health_check = {
       protocol  = "http"
       http_path = "/healthz"
     }

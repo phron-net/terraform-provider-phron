@@ -185,7 +185,7 @@ func TestPlanApplyLoadBalancer(t *testing.T) {
   listener {
     port        = 80
     target_port = 8080
-    health_check {
+    health_check = {
       protocol  = "http"
       http_path = "/healthz"
     }
