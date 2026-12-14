@@ -491,8 +491,12 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 	if err != nil {
 		return err
 	}
-	// Taken before applyServer copies the API's answers into the model: a new Server is not enrolled.
-	enrol := m.ScheduledDiskBackups.ValueBool()
+	// Planned before applyServer copies the API's answers into the model: a new Server is not enrolled, and its
+	// attachments are set once it runs.
+	after, err := planServerChange(ctx, m, &serverModel{})
+	if err != nil {
+		return err
+	}
 	keys, err := setToStrings(ctx, m.SSHKeyIDs)
 	if err != nil {
 		return err
@@ -555,16 +559,7 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 		return err
 	}
 	warnUplinkNotSetUp(diags, m.Uplink.ValueString(), final)
-	if err := r.doAllowedAddresses(ctx, m, &serverModel{}); err != nil {
-		return err
-	}
-	if err := r.doBootURLs(ctx, m, &serverModel{}); err != nil {
-		return err
-	}
-	if !enrol {
-		return nil
-	}
-	return r.setScheduledDiskBackups(ctx, m, true)
+	return r.runServerChange(ctx, m, after, diags)
 }
 
 func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -619,122 +614,13 @@ func (r *serverResource) Read(ctx context.Context, req resource.ReadRequest, res
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
-// doUpdate applies the changes that do not replace the Server: the size, the
-// series, own_prefix and the uplink tier (doResize), then the scheduled disk
-// backups. Everything else forces a replacement, so these are the only things
-// that can differ between state and plan.
+// doUpdate plans the in-place change from the plan and the prior state, then runs it.
 func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior *serverModel, diags *diag.Diagnostics) error {
-	// Taken before a step copies what the API reports into the plan.
-	wantUplink := plan.Uplink.ValueString()
-	wantBackups := plan.ScheduledDiskBackups.ValueBool()
-	if err := r.doAllowedAddresses(ctx, plan, prior); err != nil {
-		return err
-	}
-	if err := r.doBootURLs(ctx, plan, prior); err != nil {
-		return err
-	}
-	if err := r.doInstallMedia(ctx, plan, prior); err != nil {
-		return err
-	}
-	if err := r.doResize(ctx, plan, prior, wantUplink, diags); err != nil {
-		return err
-	}
-	if wantBackups != prior.ScheduledDiskBackups.ValueBool() {
-		if err := r.setScheduledDiskBackups(ctx, plan, wantBackups); err != nil {
-			return err
-		}
-	}
-	// The update ends with a read-back: every step's answer covers only part of the Server (an allowed-addresses call
-	// answers the attachment, not the Server), and state and power must be known after an apply.
-	final, err := getServer(ctx, r.clients, plan.ID.ValueString())
+	c, err := planServerChange(ctx, plan, prior)
 	if err != nil {
 		return err
 	}
-	applyServer(ctx, plan, final, false)
-	return nil
-}
-
-// doResize resizes the Server, moves it to another series, or buys or gives up
-// its own /64. A series change carries the configured size in the same restart,
-// after a quote has checked the series sells it. A changed own_prefix or uplink
-// tier (wantUplink) is sent in a ResizeServer after it, because ChangeServerSeries
-// takes neither; a resize that only changes the uplink keeps the Server's size.
-func (r *serverResource) doResize(ctx context.Context, plan *serverModel, prior *serverModel, wantUplink string, diags *diag.Diagnostics) error {
-	size, err := plan.size()
-	if err != nil {
-		return err
-	}
-	uplink, err := uplinkToProto(wantUplink)
-	if err != nil {
-		return err
-	}
-	id := prior.ID.ValueString()
-	// Taken before applyServer overwrites the plan's own_prefix with what the API reports.
-	wantPrefix := plan.OwnPrefix.ValueBool()
-	prefixChanged := !plan.OwnPrefix.IsUnknown() && !plan.OwnPrefix.IsNull() && wantPrefix != prior.OwnPrefix.ValueBool()
-	uplinkChanged := wantUplink != prior.Uplink.ValueString()
-	if target := plan.SeriesCode.ValueString(); target != "" && target != prior.SeriesCode.ValueString() {
-		requestID, err := newRequestID()
-		if err != nil {
-			return err
-		}
-		// The configuration's size is always sent, so the request equals what was quoted and checked below; the
-		// API's own default (the size the series sells nearest the Server's) would silently differ from it.
-		change := &phronv1.ChangeServerSeriesRequest{ServerId: id, SeriesCode: target, RequestId: requestID, Size: size}
-		if err := r.checkSeriesChange(ctx, id, target, size, wantPrefix); err != nil {
-			return err
-		}
-		res, err := r.clients.Server.ChangeServerSeries(ctx, connect.NewRequest(change))
-		if err != nil {
-			return err
-		}
-		applyServer(ctx, plan, res.Msg.GetServer(), false)
-		final, err := r.waitServer(ctx, id, "the series change to finish", func(s *phronv1.Server) bool {
-			return s.GetSeriesCode() == target && !s.GetResizing() && (s.GetState() == phronv1.ServerState_SERVER_STATE_RUNNING || s.GetState() == phronv1.ServerState_SERVER_STATE_STOPPED)
-		})
-		if final != nil {
-			applyServer(ctx, plan, final, false)
-		}
-		if err != nil || (!prefixChanged && !uplinkChanged) {
-			return err
-		}
-	}
-	// Neither the size, the /64 nor the uplink changed: a scheduled disk backups update has nothing to resize.
-	if !prefixChanged && !uplinkChanged && !plan.sizeChangedFrom(prior) {
-		return nil
-	}
-	resize := &phronv1.ResizeServerRequest{ServerId: id, Size: size}
-	// Sent only when it changes: unset, the API keeps the Server's tier.
-	if uplinkChanged {
-		resize.Uplink = uplink
-	}
-	// own_prefix = true is always sent explicitly. Absent, the API keeps the
-	// Server's /64 only at a size from the series' threshold on and removes it
-	// below, which would leave the Server without the /64 the configuration
-	// asks for. Sent, a size below the threshold is refused (INVALID_ARGUMENT,
-	// sentence about the own IPv6 /64) before anything changes. false is sent only when the
-	// Server has a /64 to give up.
-	if prefixChanged || wantPrefix {
-		resize.OwnPrefix = &wantPrefix
-	}
-	res, err := r.clients.Server.ResizeServer(ctx, connect.NewRequest(resize))
-	if err != nil {
-		return err
-	}
-	applyServer(ctx, plan, res.Msg.GetServer(), false)
-	final, err := r.waitServer(ctx, id, "the resize to finish", func(s *phronv1.Server) bool {
-		if prefixChanged && (s.GetOwnPrefix() != wantPrefix || s.GetIpv6Prefix() == "") {
-			return false
-		}
-		return !s.GetResizing() && (s.GetState() == phronv1.ServerState_SERVER_STATE_RUNNING || s.GetState() == phronv1.ServerState_SERVER_STATE_STOPPED)
-	})
-	if final != nil {
-		applyServer(ctx, plan, final, false)
-	}
-	if err == nil && uplinkChanged {
-		warnUplinkNotSetUp(diags, wantUplink, final)
-	}
-	return err
+	return r.runServerChange(ctx, plan, c, diags)
 }
 
 // warnUplinkNotSetUp warns when the Server does not hold the 10gbps uplink the configuration asked for. With no
@@ -749,37 +635,6 @@ func warnUplinkNotSetUp(diags *diag.Diagnostics, want string, s *phronv1.Server)
 		"No host with a 10 Gbit link in the Server's series and Location has room, so the Server runs on 1gbps. "+
 			"Setting up 10 Gbps for this Server usually takes 1-2 business days; it runs on 1gbps until then. "+
 			"Run terraform apply again after that.")
-}
-
-// checkSeriesChange quotes the series change to target at the configured size and fails, before anything
-// changes, when the API's answer is not what the configuration asks for: the series cannot sell the Server, it
-// sells the vCPUs with other memory or disk than the configured (another series sells other figures; the error
-// names them so the configuration can be set to them), or the change would remove the /64 the configuration
-// asks for.
-func (r *serverResource) checkSeriesChange(ctx context.Context, id, target string, size *phronv1.ServerSize, wantPrefix bool) error {
-	res, err := r.clients.Server.QuoteServerSeriesChange(ctx, connect.NewRequest(&phronv1.QuoteServerSeriesChangeRequest{ServerId: id, Size: size}))
-	if err != nil {
-		return err
-	}
-	for _, o := range res.Msg.GetOptions() {
-		if o.GetSeries().GetCode() != target {
-			continue
-		}
-		t := o.GetTargetSize()
-		if t == nil {
-			return fmt.Errorf("%s: series: series %s cannot take this Server: %s The Server keeps its series and nothing was changed",
-				connect.CodeInvalidArgument, target, o.GetNoRoomReason())
-		}
-		if t.GetTier() != size.GetTier() || t.GetVcpus() != size.GetVcpus() || t.GetMemoryGib() != size.GetMemoryGib() || t.GetDiskGib() != size.GetDiskGib() {
-			return fmt.Errorf("%s: memory_gib, disk_gib: series %s does not sell this size; the nearest it sells for %d vCPUs is %d GiB memory with at least %d GiB disk. Set memory_gib = %d and disk_gib = %d (a disk never shrinks) to move the Server there; the Server keeps its series and nothing was changed",
-				connect.CodeInvalidArgument, target, size.GetVcpus(), t.GetMemoryGib(), t.GetDiskGib(), t.GetMemoryGib(), t.GetDiskGib())
-		}
-		if wantPrefix && o.GetOwnPrefixRemoved() {
-			return fmt.Errorf("%s: own_prefix: this size is below the threshold of series %s for an own /64, so the series change would remove it; the Server keeps its series and nothing was changed. Set own_prefix = false to give the /64 up, or choose a size from the threshold on",
-				connect.CodeInvalidArgument, target)
-		}
-	}
-	return nil
 }
 
 func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -853,46 +708,6 @@ func readAllowedAddresses(ctx context.Context, prior types.Map, s *phronv1.Serve
 	return allowedAddressesValue(out)
 }
 
-// doAllowedAddresses sets the allowed addresses the plan has and the prior state lacks or differs in, and clears those a
-// network no longer names. The API takes them in any power state of a built Server.
-func (r *serverResource) doAllowedAddresses(ctx context.Context, plan *serverModel, prior *serverModel) error {
-	want, err := allowedAddressesOf(ctx, plan.PrivateNetworkAllowed)
-	if err != nil {
-		return err
-	}
-	had, err := allowedAddressesOf(ctx, prior.PrivateNetworkAllowed)
-	if err != nil {
-		return err
-	}
-	for network, list := range want {
-		if slices.Equal(list, had[network]) {
-			continue
-		}
-		if err := r.setAllowedAddresses(ctx, plan.ID.ValueString(), network, list); err != nil {
-			return err
-		}
-	}
-	for network, list := range had {
-		if _, kept := want[network]; !kept && len(list) > 0 {
-			if err := r.setAllowedAddresses(ctx, plan.ID.ValueString(), network, nil); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (r *serverResource) setAllowedAddresses(ctx context.Context, serverID, networkID string, list []string) error {
-	return retryUnavailable(ctx, func() error {
-		_, err := r.clients.Server.UpdatePrivateNetworkAttachment(ctx, connect.NewRequest(&phronv1.UpdatePrivateNetworkAttachmentRequest{
-			ServerId:         serverID,
-			PrivateNetworkId: networkID,
-			AllowedAddresses: list,
-		}))
-		return err
-	})
-}
-
 // bootURLsOf reads private_network_boot_urls: network id to its boot URL ("" for none).
 func bootURLsOf(ctx context.Context, m types.Map) (map[string]string, error) {
 	out := map[string]string{}
@@ -942,97 +757,6 @@ func readBootURLs(ctx context.Context, prior types.Map, s *phronv1.Server) types
 	return bootURLsValue(out)
 }
 
-// doBootURLs sets the boot URLs the plan has and the prior state lacks or differs in, and removes those a network no longer
-// names. UpdatePrivateNetworkAttachment replaces the allowed addresses whole, so each call carries the plan's list for that
-// network. The API takes a boot URL in any power state of a built Server and offers it from the Server's next start.
-func (r *serverResource) doBootURLs(ctx context.Context, plan *serverModel, prior *serverModel) error {
-	want, err := bootURLsOf(ctx, plan.PrivateNetworkBootURLs)
-	if err != nil {
-		return err
-	}
-	had, err := bootURLsOf(ctx, prior.PrivateNetworkBootURLs)
-	if err != nil {
-		return err
-	}
-	allowed, err := allowedAddressesOf(ctx, plan.PrivateNetworkAllowed)
-	if err != nil {
-		return err
-	}
-	for network, url := range want {
-		if url == had[network] {
-			continue
-		}
-		if err := r.setBootURL(ctx, plan.ID.ValueString(), network, allowed[network], url); err != nil {
-			return err
-		}
-	}
-	for network, url := range had {
-		if _, kept := want[network]; !kept && url != "" {
-			if err := r.setBootURL(ctx, plan.ID.ValueString(), network, allowed[network], ""); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (r *serverResource) setBootURL(ctx context.Context, serverID, networkID string, allowed []string, url string) error {
-	return retryUnavailable(ctx, func() error {
-		_, err := r.clients.Server.UpdatePrivateNetworkAttachment(ctx, connect.NewRequest(&phronv1.UpdatePrivateNetworkAttachmentRequest{
-			ServerId:         serverID,
-			PrivateNetworkId: networkID,
-			AllowedAddresses: allowed,
-			BootUrl:          &url,
-		}))
-		return err
-	})
-}
-
-// doInstallMedia attaches the installer images the configuration adds and detaches the ones it drops, in place: the
-// API takes both in any power state. It detaches first, so that a swap of the two slots fits.
-func (r *serverResource) doInstallMedia(ctx context.Context, plan *serverModel, prior *serverModel) error {
-	want, err := installMediaIDsOf(ctx, plan.InstallMediaIDs)
-	if err != nil {
-		return err
-	}
-	have, err := installMediaIDsOf(ctx, prior.InstallMediaIDs)
-	if err != nil {
-		return err
-	}
-	detach, attach := installMediaChanges(want, have)
-	id := prior.ID.ValueString()
-	for _, mediaID := range detach {
-		res, err := r.clients.Server.DetachInstallMedia(ctx, connect.NewRequest(&phronv1.DetachInstallMediaRequest{ServerId: id, InstallMediaId: mediaID}))
-		if err != nil {
-			return err
-		}
-		applyServer(ctx, plan, res.Msg.GetServer(), false)
-	}
-	for _, mediaID := range attach {
-		res, err := r.clients.Server.AttachInstallMedia(ctx, connect.NewRequest(&phronv1.AttachInstallMediaRequest{ServerId: id, InstallMediaId: mediaID}))
-		if err != nil {
-			return err
-		}
-		applyServer(ctx, plan, res.Msg.GetServer(), false)
-	}
-	return nil
-}
-
-// installMediaChanges names the installer images to detach and to attach to turn have into want.
-func installMediaChanges(want, have []string) (detach, attach []string) {
-	for _, mediaID := range have {
-		if !slices.Contains(want, mediaID) {
-			detach = append(detach, mediaID)
-		}
-	}
-	for _, mediaID := range want {
-		if !slices.Contains(have, mediaID) {
-			attach = append(attach, mediaID)
-		}
-	}
-	return detach, attach
-}
-
 // installMediaIDsOf reads an install_media_ids list; null or unknown is no images.
 func installMediaIDsOf(ctx context.Context, list types.List) ([]string, error) {
 	if list.IsNull() || list.IsUnknown() {
@@ -1043,26 +767,6 @@ func installMediaIDsOf(ctx context.Context, list types.List) ([]string, error) {
 		return nil, fmt.Errorf("reading install_media_ids: %s", d.Errors()[0].Detail())
 	}
 	return ids, nil
-}
-
-// setScheduledDiskBackups enrols the Server in scheduled disk backups, or
-// unenrols it, and takes the Server the API answers with.
-func (r *serverResource) setScheduledDiskBackups(ctx context.Context, m *serverModel, enrol bool) error {
-	id := m.ID.ValueString()
-	if enrol {
-		res, err := r.clients.Server.EnrollServerDiskBackups(ctx, connect.NewRequest(&phronv1.EnrollServerDiskBackupsRequest{ServerId: id}))
-		if err != nil {
-			return err
-		}
-		applyServer(ctx, m, res.Msg.GetServer(), false)
-		return nil
-	}
-	res, err := r.clients.Server.UnenrollServerDiskBackups(ctx, connect.NewRequest(&phronv1.UnenrollServerDiskBackupsRequest{ServerId: id}))
-	if err != nil {
-		return err
-	}
-	applyServer(ctx, m, res.Msg.GetServer(), false)
-	return nil
 }
 
 // doDelete deletes the Server and waits until it is gone.

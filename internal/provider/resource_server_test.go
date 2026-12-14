@@ -615,22 +615,18 @@ func TestServerAllowedAddresses(t *testing.T) {
 	}
 
 	// An unchanged plan makes no call; a changed list, a new network and a dropped network each make one.
-	same := *m
-	if err := r.doAllowedAddresses(ctx, &same, m); err != nil || len(fake.allowedCalls) != 1 {
-		t.Fatalf("unchanged: calls=%d err=%v", len(fake.allowedCalls), err)
+	if got := attachments(t, m, m); len(got) != 0 {
+		t.Fatalf("unchanged: %+v", got)
 	}
 	plan := *m
 	plan.PrivateNetworkAllowed = allowedAddressesValue(map[string][]string{"pn-1": {"10.0.0.50"}, "pn-2": {"10.0.0.60"}})
-	if err := r.doAllowedAddresses(ctx, &plan, m); err != nil || len(fake.allowedCalls) != 3 {
-		t.Fatalf("change: calls=%d err=%v", len(fake.allowedCalls), err)
+	if got := attachments(t, &plan, m); len(got) != 2 || got[0].network != "pn-1" || got[1].network != "pn-2" || got[0].bootURL != nil {
+		t.Fatalf("change: %+v", got)
 	}
 	drop := plan
 	drop.PrivateNetworkAllowed = allowedAddressesValue(map[string][]string{"pn-2": {"10.0.0.60"}})
-	if err := r.doAllowedAddresses(ctx, &drop, &plan); err != nil || len(fake.allowedCalls) != 4 {
-		t.Fatalf("drop: calls=%d err=%v", len(fake.allowedCalls), err)
-	}
-	if last := fake.allowedCalls[3]; last.GetPrivateNetworkId() != "pn-1" || len(last.GetAllowedAddresses()) != 0 {
-		t.Fatalf("drop sent %+v", last)
+	if got := attachments(t, &drop, &plan); len(got) != 1 || got[0].network != "pn-1" || len(got[0].allowed) != 0 {
+		t.Fatalf("drop: %+v", got)
 	}
 
 	// An update that only changes the list reads the Server back: state and power may not stay unknown after an apply.
@@ -682,14 +678,11 @@ func TestServerBootURLs(t *testing.T) {
 	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	// One call for the allowed addresses (no boot URL in it), one for the URL carrying the same list.
-	if len(fake.allowedCalls) != 2 {
+	// One call for the network, with its allowed addresses and its boot URL.
+	if len(fake.allowedCalls) != 1 {
 		t.Fatalf("create made %d calls: %+v", len(fake.allowedCalls), fake.allowedCalls)
 	}
-	if fake.allowedCalls[0].BootUrl != nil {
-		t.Fatalf("the allowed-addresses call carried a boot URL: %+v", fake.allowedCalls[0])
-	}
-	url := fake.allowedCalls[1]
+	url := fake.allowedCalls[0]
 	if url.GetPrivateNetworkId() != "pn-1" || url.BootUrl == nil || url.GetBootUrl() != "http://10.0.0.2/boot.ipxe" ||
 		strings.Join(url.GetAllowedAddresses(), ",") != "10.0.0.50" {
 		t.Fatalf("the URL call was %+v", url)
@@ -705,33 +698,34 @@ func TestServerBootURLs(t *testing.T) {
 		t.Fatalf("read gave %v, %v", got, err)
 	}
 
-	// Unchanged: no call. A new URL on a second network and a changed one each make one; a dropped one removes it.
-	same := *m
-	if err := r.doBootURLs(ctx, &same, m); err != nil || len(fake.allowedCalls) != 2 {
-		t.Fatalf("unchanged: calls=%d err=%v", len(fake.allowedCalls), err)
+	// Unchanged: no call. A new URL on a second network and a changed one each make one, carrying the network's allowed
+	// addresses (the call replaces them whole); a dropped one removes it.
+	if got := attachments(t, m, m); len(got) != 0 {
+		t.Fatalf("unchanged: %+v", got)
 	}
 	plan := *m
 	plan.PrivateNetworkBootURLs = bootURLsValue(map[string]string{"pn-1": "tftp://10.0.0.2/boot.ipxe", "pn-2": "http://10.0.0.2/b"})
-	if err := r.doBootURLs(ctx, &plan, m); err != nil || len(fake.allowedCalls) != 4 {
-		t.Fatalf("change: calls=%d err=%v", len(fake.allowedCalls), err)
+	got1 := attachments(t, &plan, m)
+	if len(got1) != 2 || got1[0].bootURL == nil || *got1[0].bootURL != "tftp://10.0.0.2/boot.ipxe" || strings.Join(got1[0].allowed, ",") != "10.0.0.50" {
+		t.Fatalf("change: %+v", got1)
 	}
 	drop := plan
 	drop.PrivateNetworkBootURLs = bootURLsValue(map[string]string{"pn-2": "http://10.0.0.2/b"})
-	if err := r.doBootURLs(ctx, &drop, &plan); err != nil || len(fake.allowedCalls) != 5 {
-		t.Fatalf("drop: calls=%d err=%v", len(fake.allowedCalls), err)
-	}
-	if last := fake.allowedCalls[4]; last.GetPrivateNetworkId() != "pn-1" || last.BootUrl == nil || last.GetBootUrl() != "" {
-		t.Fatalf("the removal sent %+v", last)
+	if got := attachments(t, &drop, &plan); len(got) != 1 || got[0].network != "pn-1" || got[0].bootURL == nil || *got[0].bootURL != "" {
+		t.Fatalf("the removal: %+v", got)
 	}
 
 	// A change of the allowed addresses alone leaves the URL where it is: the call leaves boot_url out.
 	only := *m
 	only.PrivateNetworkAllowed = allowedAddressesValue(map[string][]string{"pn-1": {"10.0.0.51"}})
-	if err := r.doAllowedAddresses(ctx, &only, m); err != nil {
-		t.Fatalf("allowed: %v", err)
+	if got := attachments(t, &only, m); len(got) != 1 || got[0].bootURL != nil {
+		t.Fatalf("an allowed-addresses change carried a boot URL: %+v", got)
 	}
-	if last := fake.allowedCalls[len(fake.allowedCalls)-1]; last.BootUrl != nil {
-		t.Fatalf("an allowed-addresses change carried a boot URL: %+v", last)
+	// Both changed on one network: one call with both.
+	both := only
+	both.PrivateNetworkBootURLs = bootURLsValue(map[string]string{"pn-1": "http://10.0.0.3/x"})
+	if got := attachments(t, &both, m); len(got) != 1 || got[0].bootURL == nil || strings.Join(got[0].allowed, ",") != "10.0.0.51" {
+		t.Fatalf("both: %+v", got)
 	}
 
 	// A change made outside Terraform: a configuration that names no boot URLs reads the drift back; none leaves it unset.
@@ -753,4 +747,14 @@ func TestServerBootURLs(t *testing.T) {
 	if _, err := r.doRead(ctx, &none); err != nil || !none.PrivateNetworkBootURLs.IsNull() {
 		t.Fatalf("an unset attribute became %v (%v)", none.PrivateNetworkBootURLs, err)
 	}
+}
+
+// attachments is the attachment calls planned to turn prior into plan.
+func attachments(t *testing.T, plan, prior *serverModel) []attachmentChange {
+	t.Helper()
+	got, err := attachmentChanges(context.Background(), plan, prior)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
 }
