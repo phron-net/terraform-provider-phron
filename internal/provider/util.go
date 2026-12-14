@@ -98,6 +98,10 @@ func pollUntil(ctx context.Context, what string, timeout time.Duration, f func(c
 	defer cancel()
 	for {
 		done, err := f(ctx)
+		if err != nil && ctx.Err() != nil {
+			// The call failed because the wait's own deadline passed: that is the timeout, not the call's error.
+			return fmt.Errorf("%w waiting for %s", errWaitTimedOut, what)
+		}
 		if err != nil && (isAuthFailure(err) || connect.CodeOf(err) != connect.CodeUnavailable) {
 			return err
 		}
