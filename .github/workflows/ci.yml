@@ -29,6 +29,10 @@ jobs:
         run: go vet ./...
       - name: build
         run: go build ./...
+      # The plan/apply unit tests (unitTest) run Terraform against an in-process fake API.
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
       - name: unit tests (acceptance tests need TF_ACC and are not run here)
         run: go test -race ./...
 

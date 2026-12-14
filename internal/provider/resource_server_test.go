@@ -41,6 +41,7 @@ type fakeServerService struct {
 	lastSeriesSize   *phronv1.ServerSize
 	// allowedCalls are the UpdatePrivateNetworkAttachment requests, in order.
 	allowedCalls []*phronv1.UpdatePrivateNetworkAttachmentRequest
+	bmcPasswords int
 }
 
 // createdUplink is the tier a fake create answers: with no 10 Gbit room the Server is created on 1 Gbps.

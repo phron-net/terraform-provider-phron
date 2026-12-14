@@ -50,6 +50,9 @@ var _ provider.Provider = (*phronProvider)(nil)
 
 type phronProvider struct {
 	version string
+	// clients, when set, are used instead of signing in: the unit tests give the provider clients of an in-process
+	// fake API, so Terraform plans and applies against it. Unset, Configure signs in with the configured API client.
+	clients *Clients
 }
 
 // New returns the provider constructor for providerserver.
@@ -110,6 +113,11 @@ func pick(v types.String, env, fallback string) (value string, ok bool) {
 }
 
 func (p *phronProvider) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
+	if p.clients != nil {
+		resp.DataSourceData = p.clients
+		resp.ResourceData = p.clients
+		return
+	}
 	var cfg providerModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
 	if resp.Diagnostics.HasError() {

@@ -3,8 +3,6 @@ package provider
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -301,20 +299,6 @@ func (f *fakeNetworkServer) DetachServerFromPrivateNetwork(_ context.Context, re
 	return connect.NewResponse(&phronv1.DetachServerFromPrivateNetworkResponse{}), nil
 }
 
-// newFileSystemTestClients serves the given Server and File System handlers over httptest and returns clients that
-// talk to them with the provider's JSON Connect protocol.
-func newFileSystemTestClients(t *testing.T, srv phronv1connect.ServerServiceHandler, fs phronv1connect.FileSystemServiceHandler) *Clients {
-	t.Helper()
-	mux := http.NewServeMux()
-	p, h := phronv1connect.NewServerServiceHandler(srv)
-	mux.Handle(p, h)
-	p, h = phronv1connect.NewFileSystemServiceHandler(fs)
-	mux.Handle(p, h)
-	ts := httptest.NewServer(mux)
-	t.Cleanup(ts.Close)
-	return NewClients(ts.Client(), ts.URL)
-}
-
 // testFileSystemModel is a File System as a configuration plans it, at the price the fake quotes.
 func testFileSystemModel(name string) *fileSystemModel {
 	return &fileSystemModel{
@@ -489,7 +473,7 @@ func TestFileSystemLifecycle(t *testing.T) {
 	fake := newFakeFileSystemService()
 	fake.provisioning = 2
 	srv := &fakeNetworkServer{}
-	clients := newFileSystemTestClients(t, srv, fake)
+	clients := testAPI{Server: srv, FileSystem: fake}.clients(t)
 	fsr := &fileSystemResource{clients: clients}
 	mr := &fileSystemMountResource{clients: clients}
 
@@ -559,7 +543,7 @@ func TestFileSystemLifecycle(t *testing.T) {
 func TestFileSystemStalePriceIsRefused(t *testing.T) {
 	ctx := context.Background()
 	fake := newFakeFileSystemService()
-	fsr := &fileSystemResource{clients: newFileSystemTestClients(t, &fakeNetworkServer{}, fake)}
+	fsr := &fileSystemResource{clients: testAPI{Server: &fakeNetworkServer{}, FileSystem: fake}.clients(t)}
 
 	m := testFileSystemModel("shared")
 	fake.price = "0.0500"
@@ -589,7 +573,7 @@ func TestFileSystemStalePriceIsRefused(t *testing.T) {
 func TestFileSystemUpdateWithoutResizeCallsNothing(t *testing.T) {
 	ctx := context.Background()
 	fake := newFakeFileSystemService()
-	fsr := &fileSystemResource{clients: newFileSystemTestClients(t, &fakeNetworkServer{}, fake)}
+	fsr := &fileSystemResource{clients: testAPI{Server: &fakeNetworkServer{}, FileSystem: fake}.clients(t)}
 
 	m := testFileSystemModel("shared")
 	if err := fsr.doCreate(ctx, m); err != nil {
@@ -613,7 +597,7 @@ func TestFileSystemUpdateWithoutResizeCallsNothing(t *testing.T) {
 func TestFileSystemDeleteDiscardsUnexportedFilesOnlyWhenAsked(t *testing.T) {
 	ctx := context.Background()
 	fake := newFakeFileSystemService()
-	fsr := &fileSystemResource{clients: newFileSystemTestClients(t, &fakeNetworkServer{}, fake)}
+	fsr := &fileSystemResource{clients: testAPI{Server: &fakeNetworkServer{}, FileSystem: fake}.clients(t)}
 
 	m := testFileSystemModel("shared")
 	if err := fsr.doCreate(ctx, m); err != nil {
@@ -638,7 +622,7 @@ func TestFileSystemDeleteDiscardsUnexportedFilesOnlyWhenAsked(t *testing.T) {
 func TestFileSystemReadSetsTheDiscardDefault(t *testing.T) {
 	ctx := context.Background()
 	fake := newFakeFileSystemService()
-	fsr := &fileSystemResource{clients: newFileSystemTestClients(t, &fakeNetworkServer{}, fake)}
+	fsr := &fileSystemResource{clients: testAPI{Server: &fakeNetworkServer{}, FileSystem: fake}.clients(t)}
 
 	m := testFileSystemModel("shared")
 	if err := fsr.doCreate(ctx, m); err != nil {
@@ -660,7 +644,7 @@ func TestFileSystemCreateWaitsForAFileSystemBeingDeleted(t *testing.T) {
 	fake := newFakeFileSystemService()
 	fake.addDeleting("shared", "uploads")
 	fake.deletingFor = 2
-	fsr := &fileSystemResource{clients: newFileSystemTestClients(t, &fakeNetworkServer{}, fake)}
+	fsr := &fileSystemResource{clients: testAPI{Server: &fakeNetworkServer{}, FileSystem: fake}.clients(t)}
 
 	m := testFileSystemModel("shared")
 	if err := fsr.doCreate(ctx, m); err != nil {
@@ -687,7 +671,7 @@ func TestFileSystemCreateGivesUpOnAFileSystemThatNeverGoes(t *testing.T) {
 	fake := newFakeFileSystemService()
 	fake.addDeleting("shared", "uploads")
 	fake.deletingFor = 1 << 30
-	fsr := &fileSystemResource{clients: newFileSystemTestClients(t, &fakeNetworkServer{}, fake)}
+	fsr := &fileSystemResource{clients: testAPI{Server: &fakeNetworkServer{}, FileSystem: fake}.clients(t)}
 
 	err := fsr.doCreate(ctx, testFileSystemModel("shared"))
 	if err == nil || !strings.Contains(err.Error(), "still held by a File System being deleted") {
@@ -699,7 +683,7 @@ func TestFileSystemCreateGivesUpOnAFileSystemThatNeverGoes(t *testing.T) {
 func TestFileSystemCreateReturnsARealConflictAtOnce(t *testing.T) {
 	ctx := context.Background()
 	fake := newFakeFileSystemService()
-	fsr := &fileSystemResource{clients: newFileSystemTestClients(t, &fakeNetworkServer{}, fake)}
+	fsr := &fileSystemResource{clients: testAPI{Server: &fakeNetworkServer{}, FileSystem: fake}.clients(t)}
 
 	if err := fsr.doCreate(ctx, testFileSystemModel("shared")); err != nil {
 		t.Fatalf("first create: %v", err)
@@ -724,7 +708,7 @@ func TestFileSystemDeleteFailureIsReported(t *testing.T) {
 
 	ctx := context.Background()
 	fake := newFakeFileSystemService()
-	fsr := &fileSystemResource{clients: newFileSystemTestClients(t, &fakeNetworkServer{}, fake)}
+	fsr := &fileSystemResource{clients: testAPI{Server: &fakeNetworkServer{}, FileSystem: fake}.clients(t)}
 	m := testFileSystemModel("shared")
 	if err := fsr.doCreate(ctx, m); err != nil {
 		t.Fatalf("create: %v", err)
