@@ -15,6 +15,8 @@ resource "phron_server" "web" {
   # uplink = "10gbps" # a 10 Gbps uplink for a fee on top of the price; with no 10 Gbit room the Server runs on 1gbps and the apply warns
   # scheduled_disk_backups = true # a daily disk backup of the disk, billed hourly while enrolled
 
+  # tier = "lite" # the lower-priced tier: shares processor time like "shared", and its memory may be slower under pressure
+
   user_data = <<-EOT
     #cloud-config
     packages:

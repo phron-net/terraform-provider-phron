@@ -210,7 +210,7 @@ func (d *serverQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 		Description: "Checks a Server size against the size rules in effect and prices it. A size that breaks a rule is an answer (problems), not an error.",
 		Attributes: map[string]schema.Attribute{
 			"id":                                 schema.StringAttribute{Computed: true, Description: "A description of the quoted size."},
-			"tier":                               schema.StringAttribute{Optional: true, Description: "\"shared\" (default) or \"dedicated\"."},
+			"tier":                               schema.StringAttribute{Optional: true, Description: "\"shared\" (default), \"dedicated\" or \"lite\"."},
 			"vcpus":                              schema.Int64Attribute{Required: true, Description: "Number of vCPUs."},
 			"memory_gib":                         schema.Int64Attribute{Required: true, Description: "Memory in GiB. It must be one of the figures the series sells for the vCPUs (the console's create page and the pricing listing show them)."},
 			"disk_gib":                           schema.Int64Attribute{Required: true, Description: "Disk in GiB."},
