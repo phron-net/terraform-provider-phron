@@ -212,12 +212,12 @@ func TestPlanApplyServerFailedResize(t *testing.T) {
 	unitTest(t, testAPI{Server: fake},
 		resource.TestStep{Config: serverConfig(serverSize)},
 		resource.TestStep{
-			PreConfig:   func() { fake.resizeExhausted = true },
+			PreConfig:   func() { fake.mu.Lock(); fake.resizeExhausted = true; fake.mu.Unlock() },
 			Config:      serverConfig(serverSize + `  uplink = "10gbps"`),
 			ExpectError: regexp.MustCompile(`resource_exhausted`),
 		},
 		resource.TestStep{
-			PreConfig:        func() { fake.resizeExhausted = false },
+			PreConfig:        func() { fake.mu.Lock(); fake.resizeExhausted = false; fake.mu.Unlock() },
 			Config:           serverConfig(serverSize + `  uplink = "10gbps"`),
 			ConfigPlanChecks: expectUpdate(web),
 			Check:            resource.TestCheckResourceAttr(web, "uplink", "10gbps"),
@@ -257,12 +257,12 @@ func TestPlanApplyFileSystem(t *testing.T) {
 			),
 		},
 		resource.TestStep{
-			PreConfig:   func() { fake.refuseResize = true },
+			PreConfig:   func() { fake.mu.Lock(); fake.refuseResize = true; fake.mu.Unlock() },
 			Config:      fileSystemConfig(100),
 			ExpectError: regexp.MustCompile(`kept its 50 GiB cache`),
 		},
 		resource.TestStep{
-			PreConfig:        func() { fake.refuseResize = false },
+			PreConfig:        func() { fake.mu.Lock(); fake.refuseResize = false; fake.mu.Unlock() },
 			Config:           fileSystemConfig(100),
 			ConfigPlanChecks: expectUpdate(fs),
 			Check:            resource.TestCheckResourceAttr(fs, "cache_size_gib", "100"),
