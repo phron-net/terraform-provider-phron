@@ -306,30 +306,6 @@ func customOSKindToProto(s string) phronv1.CustomOperatingSystemKind {
 	return phronv1.CustomOperatingSystemKind_CUSTOM_OPERATING_SYSTEM_KIND_UNSPECIFIED
 }
 
-func firmwareToProto(s string) phronv1.ServerFirmware {
-	switch s {
-	case "bios":
-		return phronv1.ServerFirmware_SERVER_FIRMWARE_BIOS
-	case "uefi":
-		return phronv1.ServerFirmware_SERVER_FIRMWARE_UEFI
-	case "uefi_secure":
-		return phronv1.ServerFirmware_SERVER_FIRMWARE_UEFI_SECURE
-	}
-	return phronv1.ServerFirmware_SERVER_FIRMWARE_UNSPECIFIED
-}
-
-// firmwareWord is the configuration word of a firmware; "" for UNSPECIFIED (a Server of a platform Operating System).
-func firmwareWord(f phronv1.ServerFirmware) string {
-	if f == phronv1.ServerFirmware_SERVER_FIRMWARE_UNSPECIFIED {
-		return ""
-	}
-	return enumWord("SERVER_FIRMWARE_", f.String())
-}
-
-func customOSStateWord(s phronv1.CustomOperatingSystemState) string {
-	return enumWord("CUSTOM_OPERATING_SYSTEM_STATE_", s.String())
-}
-
 // applyCustomOS copies what the API reports into the model. The computed
 // attributes are always set; with full, the configurable ones are taken from
 // the API too (Read), otherwise the plan's values stay (Create and Update).

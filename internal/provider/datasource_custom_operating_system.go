@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -46,15 +45,8 @@ func customOSItemFrom(c *phronv1.CustomOperatingSystem) customOSItem {
 		Kind: m.Kind, Firmware: m.Firmware, TPM: m.TPM,
 		CloudInit: m.CloudInit, LoginUser: m.LoginUser, DiskBackup: m.DiskBackup, BucketObject: m.BucketObject, URL: m.URL,
 		SourceCustomOSID: m.SourceCustomOSID, State: m.State, FailureReason: m.FailureReason,
-		SizeBytes: m.SizeBytes, MinDiskGiB: m.MinDiskGiB, CreatedAt: types.StringValue(createdAtWord(c)),
+		SizeBytes: m.SizeBytes, MinDiskGiB: m.MinDiskGiB, CreatedAt: types.StringValue(rfc3339(c.GetCreatedAt())),
 	}
-}
-
-func createdAtWord(c *phronv1.CustomOperatingSystem) string {
-	if ts := c.GetCreatedAt(); ts != nil {
-		return ts.AsTime().UTC().Format(time.RFC3339)
-	}
-	return ""
 }
 
 // customOSComputedAttrs are the attributes both data sources report.

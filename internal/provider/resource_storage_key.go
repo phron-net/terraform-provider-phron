@@ -156,19 +156,6 @@ func (r *storageKeyResource) Configure(_ context.Context, req resource.Configure
 	configureResource(req, resp, &r.clients)
 }
 
-func presetToProto(s string) (phronv1.StoragePermissionPreset, error) {
-	switch s {
-	case "full":
-		return phronv1.StoragePermissionPreset_STORAGE_PERMISSION_PRESET_FULL, nil
-	case "read_write_objects":
-		return phronv1.StoragePermissionPreset_STORAGE_PERMISSION_PRESET_READ_WRITE_OBJECTS, nil
-	case "read_only_objects":
-		return phronv1.StoragePermissionPreset_STORAGE_PERMISSION_PRESET_READ_ONLY_OBJECTS, nil
-	}
-	return phronv1.StoragePermissionPreset_STORAGE_PERMISSION_PRESET_UNSPECIFIED,
-		fmt.Errorf("preset must be \"full\", \"read_write_objects\" or \"read_only_objects\", got %q", s)
-}
-
 type storageKeyFolderModel struct {
 	BucketName types.String `tfsdk:"bucket_name"`
 	Prefix     types.String `tfsdk:"prefix"`
@@ -330,7 +317,7 @@ func (r *storageKeyResource) doRead(ctx context.Context, m *storageKeyModel) (go
 		if k.GetExpiresAt() != nil && !m.ExpiresAt.IsNull() {
 			// Keep the configured text when it names the same instant.
 			if t, perr := time.Parse(time.RFC3339, m.ExpiresAt.ValueString()); perr != nil || !t.Equal(k.GetExpiresAt().AsTime()) {
-				m.ExpiresAt = types.StringValue(k.GetExpiresAt().AsTime().UTC().Format(time.RFC3339))
+				m.ExpiresAt = types.StringValue(rfc3339(k.GetExpiresAt()))
 			}
 		}
 		return false, nil

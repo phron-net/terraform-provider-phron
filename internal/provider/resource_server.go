@@ -339,46 +339,6 @@ func (r *serverResource) Configure(_ context.Context, req resource.ConfigureRequ
 	configureResource(req, resp, &r.clients)
 }
 
-func tierToProto(s string) (phronv1.ServerTier, error) {
-	switch strings.ToLower(s) {
-	case "", "shared":
-		return phronv1.ServerTier_SERVER_TIER_SHARED, nil
-	case "dedicated":
-		return phronv1.ServerTier_SERVER_TIER_DEDICATED, nil
-	case "lite":
-		return phronv1.ServerTier_SERVER_TIER_LITE, nil
-	}
-	return phronv1.ServerTier_SERVER_TIER_UNSPECIFIED, fmt.Errorf("tier must be \"shared\", \"dedicated\" or \"lite\", got %q", s)
-}
-
-func tierFromProto(t phronv1.ServerTier) string {
-	switch t {
-	case phronv1.ServerTier_SERVER_TIER_DEDICATED:
-		return "dedicated"
-	case phronv1.ServerTier_SERVER_TIER_LITE:
-		return "lite"
-	}
-	return "shared"
-}
-
-func uplinkToProto(s string) (phronv1.ServerUplink, error) {
-	switch strings.ToLower(s) {
-	case "", "1gbps":
-		return phronv1.ServerUplink_SERVER_UPLINK_1_GBPS_SHARED, nil
-	case "10gbps":
-		return phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED, nil
-	}
-	return phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED, fmt.Errorf("uplink must be \"1gbps\" or \"10gbps\", got %q", s)
-}
-
-// uplinkFromProto never answers UNSPECIFIED: the API's default is the 1 Gbps uplink.
-func uplinkFromProto(u phronv1.ServerUplink) string {
-	if u == phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED {
-		return "10gbps"
-	}
-	return "1gbps"
-}
-
 func (m *serverModel) size() (*phronv1.ServerSize, error) {
 	tier, err := tierToProto(m.Tier.ValueString())
 	if err != nil {

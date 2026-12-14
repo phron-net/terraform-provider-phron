@@ -300,12 +300,6 @@ func (r *loadBalancerResource) ValidateConfig(ctx context.Context, req resource.
 	}
 }
 
-// lbEnum turns a word such as "lb11" into its enum number: LOAD_BALANCER_TYPE_LB11 is 1. An unknown word is 0, the
-// UNSPECIFIED value of every load balancer enum.
-func lbEnum(prefix, word string, values map[string]int32) int32 {
-	return values[prefix+strings.ToUpper(word)]
-}
-
 // buildListeners turns the listener blocks into the API's listeners.
 func buildListeners(ctx context.Context, set types.Set) ([]*phronv1.LoadBalancerListener, error) {
 	var ls []lbListenerModel

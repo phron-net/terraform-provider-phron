@@ -131,11 +131,6 @@ func stringsToSet(in []string) types.Set {
 	return types.SetValueMust(types.StringType, elems)
 }
 
-// enumWord turns SERVER_STATE_RUNNING into "running".
-func enumWord(prefix, name string) string {
-	return strings.ToLower(strings.TrimPrefix(name, prefix))
-}
-
 // replaceUnlessImported replaces the resource when the attribute changes, except when the state holds no value for it:
 // the API never returns some arguments (user_data), so an imported resource has none, and giving it its configured
 // value must not replace it.

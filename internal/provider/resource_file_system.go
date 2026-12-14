@@ -17,7 +17,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
 )
@@ -230,14 +229,6 @@ func (r *fileSystemResource) Schema(_ context.Context, _ resource.SchemaRequest,
 
 func (r *fileSystemResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
 	configureResource(req, resp, &r.clients)
-}
-
-// rfc3339 renders a timestamp as RFC 3339 in UTC; an unset one is "".
-func rfc3339(ts *timestamppb.Timestamp) string {
-	if ts == nil {
-		return ""
-	}
-	return ts.AsTime().UTC().Format(time.RFC3339)
 }
 
 // applyFileSystem copies what the API reports into the model. The accepted price and the discard flag are the

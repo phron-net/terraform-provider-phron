@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
@@ -155,11 +154,7 @@ func (m *dedicatedStorageModel) fromHive(h *phronv1.DedicatedHive) {
 	m.State = types.StringValue(enumWord("STORAGE_TENANT_STATE_", h.GetState().String()))
 	m.ReservedBytes = types.Int64Value(h.GetReservedBytes())
 	m.Blocks = types.Int64Value(int64(h.GetBlocks()))
-	if h.GetCreatedAt() != nil {
-		m.CreatedAt = types.StringValue(h.GetCreatedAt().AsTime().UTC().Format(time.RFC3339))
-	} else {
-		m.CreatedAt = types.StringValue("")
-	}
+	m.CreatedAt = types.StringValue(rfc3339(h.GetCreatedAt()))
 	// The API names the Workspace it resolved; keep an empty configuration empty.
 	if !m.WorkspaceID.IsNull() && m.WorkspaceID.ValueString() != "" {
 		m.WorkspaceID = types.StringValue(h.GetWorkspaceId())
