@@ -478,7 +478,7 @@ func (r *loadBalancerResource) Create(ctx context.Context, req resource.CreateRe
 	if m.ID.IsUnknown() {
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 func (r *loadBalancerResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -562,11 +562,17 @@ func (r *loadBalancerResource) Update(ctx context.Context, req resource.UpdateRe
 	}
 	if err := r.doUpdate(ctx, &plan, &prior); err != nil {
 		addErr(&resp.Diagnostics, "Updating the load balancer failed", err)
-		// The next refresh reads what the load balancer really is; keep the prior state until then.
-		resp.Diagnostics.Append(resp.State.Set(ctx, &prior)...)
+		saveAfterFailedUpdate(ctx, &resp.State, prior, func(ctx context.Context, m *loadBalancerModel) error {
+			lb, err := getLoadBalancer(ctx, r.clients, m.ID.ValueString())
+			if err != nil {
+				return err
+			}
+			applyLoadBalancer(m, lb)
+			return nil
+		}, &resp.Diagnostics)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	saveState(ctx, &resp.State, &plan, &resp.Diagnostics)
 }
 
 func (r *loadBalancerResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

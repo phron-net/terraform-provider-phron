@@ -129,7 +129,7 @@ func (r *serverBmcResource) Create(ctx context.Context, req resource.CreateReque
 		resp.Diagnostics.AddError("Turning on the virtual BMC failed", "The API answered without the BMC on.")
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 func (r *serverBmcResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -179,7 +179,7 @@ func (r *serverBmcResource) Update(ctx context.Context, req resource.UpdateReque
 			return
 		}
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	saveState(ctx, &resp.State, &plan, &resp.Diagnostics)
 }
 
 func (r *serverBmcResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

@@ -580,7 +580,7 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 		addErr(&resp.Diagnostics, "Creating the Server failed", err)
 	}
 	if !m.ID.IsUnknown() {
-		resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+		saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 	}
 }
 
@@ -644,15 +644,13 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 			return err
 		}
 	}
-	// A change no step above reads the Server back for (only the allowed addresses, whose call answers the
-	// attachment, not the Server) leaves state and power unknown, which Terraform refuses after an apply.
-	if plan.State.IsUnknown() || plan.Power.IsUnknown() {
-		s, err := getServer(ctx, r.clients, plan.ID.ValueString())
-		if err != nil {
-			return err
-		}
-		applyServer(ctx, plan, s, false)
+	// The update ends with a read-back: every step's answer covers only part of the Server (an allowed-addresses call
+	// answers the attachment, not the Server), and state and power must be known after an apply.
+	final, err := getServer(ctx, r.clients, plan.ID.ValueString())
+	if err != nil {
+		return err
 	}
+	applyServer(ctx, plan, final, false)
 	return nil
 }
 
@@ -794,12 +792,10 @@ func (r *serverResource) Update(ctx context.Context, req resource.UpdateRequest,
 	plan.ID = prior.ID
 	if err := r.doUpdate(ctx, &plan, &prior, &resp.Diagnostics); err != nil {
 		addErr(&resp.Diagnostics, "Updating the Server failed", err)
-		// The plan holds what the API reports for the steps that went through, so the state keeps those and not
-		// the configuration.
-		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+		saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	saveState(ctx, &resp.State, &plan, &resp.Diagnostics)
 }
 
 // allowedAddressesOf reads private_network_allowed_addresses: network id to its addresses, sorted.

@@ -294,7 +294,7 @@ func (r *storageKeyResource) Create(ctx context.Context, req resource.CreateRequ
 		addErr(&resp.Diagnostics, "Creating the Storage Access Key failed", err)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 // doRead finds the key in the list; the secret is never returned again, so
@@ -363,7 +363,7 @@ func (r *storageKeyResource) Update(ctx context.Context, req resource.UpdateRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 func (r *storageKeyResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

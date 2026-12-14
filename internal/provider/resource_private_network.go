@@ -129,9 +129,7 @@ func applyPrivateNetwork(m *privateNetworkModel, n *phronv1.PrivateNetwork, full
 	m.IPv6CIDR = types.StringValue(n.GetIpv6Cidr())
 	m.State = types.StringValue(enumWord("PRIVATE_NETWORK_STATE_", n.GetState().String()))
 	if ts := n.GetCreatedAt(); ts != nil {
-		m.CreatedAt = types.StringValue(ts.AsTime().UTC().Format(time.RFC3339))
-	} else if m.CreatedAt.IsUnknown() {
-		m.CreatedAt = types.StringValue("")
+		m.CreatedAt = types.StringValue(rfc3339(ts))
 	}
 	if !full {
 		return
@@ -188,7 +186,7 @@ func (r *privateNetworkResource) Create(ctx context.Context, req resource.Create
 	if err != nil {
 		addErr(&resp.Diagnostics, "Waiting for the Private Network failed", err)
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 func (r *privateNetworkResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -232,7 +230,7 @@ func (r *privateNetworkResource) Update(ctx context.Context, req resource.Update
 		return
 	}
 	applyPrivateNetwork(&plan, res.Msg.GetPrivateNetwork(), false)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	saveState(ctx, &resp.State, &plan, &resp.Diagnostics)
 }
 
 // Delete deletes the network and waits until it is gone. A network with

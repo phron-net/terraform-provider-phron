@@ -128,7 +128,7 @@ func (r *dedicatedStorageBlocksResource) Create(ctx context.Context, req resourc
 		addErr(&resp.Diagnostics, "Buying the blocks failed", err)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -169,7 +169,7 @@ func (r *dedicatedStorageBlocksResource) Update(ctx context.Context, req resourc
 		return
 	}
 	prior.Block, prior.BlockCount, prior.WorkspaceID = plan.Block, plan.BlockCount, plan.WorkspaceID
-	resp.Diagnostics.Append(resp.State.Set(ctx, &prior)...)
+	saveState(ctx, &resp.State, &prior, &resp.Diagnostics)
 }
 
 // Delete only forgets the purchase: the API has no call that returns a block.

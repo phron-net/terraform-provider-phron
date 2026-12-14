@@ -244,7 +244,7 @@ func (r *dedicatedStorageResource) Create(ctx context.Context, req resource.Crea
 	}
 	m.fromHive(hive)
 	// Saved before the wait, so a storage that fails or times out is in the state and a destroy removes it.
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -255,7 +255,7 @@ func (r *dedicatedStorageResource) Create(ctx context.Context, req resource.Crea
 	if last != nil {
 		m.fromHive(last)
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 	if err != nil {
 		addErr(&resp.Diagnostics, "Preparing the dedicated storage failed", err)
 	}
@@ -291,7 +291,7 @@ func (r *dedicatedStorageResource) Update(ctx context.Context, req resource.Upda
 	}
 	prior.AcceptedMonthlyFee, prior.AcceptedCurrency = plan.AcceptedMonthlyFee, plan.AcceptedCurrency
 	prior.Block, prior.BlockCount = plan.Block, plan.BlockCount
-	resp.Diagnostics.Append(resp.State.Set(ctx, &prior)...)
+	saveState(ctx, &resp.State, &prior, &resp.Diagnostics)
 }
 
 func (r *dedicatedStorageResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

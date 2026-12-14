@@ -165,7 +165,7 @@ func (r *storageBucketResource) Create(ctx context.Context, req resource.CreateR
 		addErr(&resp.Diagnostics, "Creating the bucket failed", err)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 // findBucket lists the buckets of the storage the model names and returns the
@@ -300,7 +300,7 @@ func (r *storageBucketResource) Update(ctx context.Context, req resource.UpdateR
 		addErr(&resp.Diagnostics, "Updating the bucket failed", err)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	saveState(ctx, &resp.State, &plan, &resp.Diagnostics)
 }
 
 func (r *storageBucketResource) doDelete(ctx context.Context, m *storageBucketModel) error {

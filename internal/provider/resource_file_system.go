@@ -402,7 +402,7 @@ func (r *fileSystemResource) Create(ctx context.Context, req resource.CreateRequ
 	if m.ID.IsUnknown() {
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 // doRead refreshes the model from the API. gone is true when the File System is no longer there, or is on its way
@@ -506,11 +506,10 @@ func (r *fileSystemResource) Update(ctx context.Context, req resource.UpdateRequ
 	}
 	if err := r.doUpdate(ctx, &plan, &prior); err != nil {
 		addErr(&resp.Diagnostics, "Resizing the File System failed", err)
-		// The next refresh reads what the File System really is; keep the prior state until then.
-		resp.Diagnostics.Append(resp.State.Set(ctx, &prior)...)
+		saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	saveState(ctx, &resp.State, &plan, &resp.Diagnostics)
 }
 
 // doDelete removes the File System and waits until it is gone. The bucket and its objects are kept. With discard, files

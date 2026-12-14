@@ -122,7 +122,7 @@ func (r *storageBucketLimitResource) Create(ctx context.Context, req resource.Cr
 		addErr(&resp.Diagnostics, "Setting the bucket limit failed", err)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 func (r *storageBucketLimitResource) doRead(ctx context.Context, m *storageBucketLimitModel) (gone bool, err error) {
@@ -169,7 +169,7 @@ func (r *storageBucketLimitResource) Update(ctx context.Context, req resource.Up
 		addErr(&resp.Diagnostics, "Updating the bucket limit failed", err)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 func (r *storageBucketLimitResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

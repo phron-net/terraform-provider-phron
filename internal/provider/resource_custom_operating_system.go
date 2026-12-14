@@ -345,9 +345,7 @@ func applyCustomOS(m *customOSModel, c *phronv1.CustomOperatingSystem, full bool
 	m.WorkspaceID = types.StringValue(c.GetWorkspaceId())
 	m.Location = types.StringValue(c.GetLocation())
 	if ts := c.GetCreatedAt(); ts != nil {
-		m.CreatedAt = types.StringValue(ts.AsTime().UTC().Format(time.RFC3339))
-	} else if m.CreatedAt.IsUnknown() {
-		m.CreatedAt = types.StringValue("")
+		m.CreatedAt = types.StringValue(rfc3339(ts))
 	}
 	if !full {
 		return
@@ -535,43 +533,7 @@ func (r *customOSResource) Create(ctx context.Context, req resource.CreateReques
 		addErr(&resp.Diagnostics, "Creating the Custom Operating System failed", err)
 	}
 	if !m.ID.IsUnknown() {
-		fillUnknownCustomOS(&m)
-		resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
-	}
-}
-
-// fillUnknownCustomOS turns any value still unknown into a known empty one, so
-// a half-finished create can be written to state.
-func fillUnknownCustomOS(m *customOSModel) {
-	if m.State.IsUnknown() {
-		m.State = types.StringValue("")
-	}
-	if m.FailureReason.IsUnknown() {
-		m.FailureReason = types.StringValue("")
-	}
-	if m.SizeBytes.IsUnknown() {
-		m.SizeBytes = types.Int64Value(0)
-	}
-	if m.MinDiskGiB.IsUnknown() {
-		m.MinDiskGiB = types.Int64Value(0)
-	}
-	if m.CreatedAt.IsUnknown() {
-		m.CreatedAt = types.StringValue("")
-	}
-	if m.WorkspaceID.IsUnknown() {
-		m.WorkspaceID = types.StringValue("")
-	}
-	if m.Location.IsUnknown() {
-		m.Location = types.StringValue("")
-	}
-	if m.Kind.IsUnknown() {
-		m.Kind = types.StringValue("")
-	}
-	if m.Firmware.IsUnknown() {
-		m.Firmware = types.StringValue("")
-	}
-	if m.TPM.IsUnknown() {
-		m.TPM = types.BoolValue(false)
+		saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 	}
 }
 
@@ -630,7 +592,7 @@ func (r *customOSResource) Update(ctx context.Context, req resource.UpdateReques
 		return
 	}
 	applyCustomOS(&plan, res.Msg.GetCustomOperatingSystem(), false)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	saveState(ctx, &resp.State, &plan, &resp.Diagnostics)
 }
 
 func (r *customOSResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

@@ -187,7 +187,7 @@ func (r *fileSystemMountResource) Create(ctx context.Context, req resource.Creat
 		addErr(&resp.Diagnostics, "Attaching the File System to the Server failed", err)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 // doRead refreshes the model from the API. gone is true when the Mount is no longer there, or is being detached.

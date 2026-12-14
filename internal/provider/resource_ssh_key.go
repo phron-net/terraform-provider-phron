@@ -95,7 +95,7 @@ func (r *sshKeyResource) Create(ctx context.Context, req resource.CreateRequest,
 		addErr(&resp.Diagnostics, "Creating the SSH key failed", err)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 // doRead finds the key in the list (there is no get call); gone=true when absent.
@@ -144,7 +144,7 @@ func (r *sshKeyResource) Update(ctx context.Context, req resource.UpdateRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
 
 func (r *sshKeyResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
