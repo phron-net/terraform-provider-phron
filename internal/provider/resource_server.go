@@ -336,12 +336,7 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 }
 
 func (r *serverResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 func tierToProto(s string) (phronv1.ServerTier, error) {
@@ -452,28 +447,32 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	m.PrivateNetworkBootURLs = readBootURLs(ctx, m.PrivateNetworkBootURLs, s)
 }
 
-// waitServer polls GetServer until done reports true. A DELETED or FAILED
-// Server ends the wait with an error unless done accepts it first.
+// getServer reads one Server.
+func getServer(ctx context.Context, c *Clients, id string) (*phronv1.Server, error) {
+	res, err := c.Server.GetServer(ctx, connect.NewRequest(&phronv1.GetServerRequest{ServerId: id}))
+	if err != nil {
+		return nil, err
+	}
+	return res.Msg.GetServer(), nil
+}
+
+// waitServer reads the Server until done reports true. A FAILED or deleting Server ends the wait with an error unless
+// done accepts it first. The last answer is returned also when the wait fails.
 func (r *serverResource) waitServer(ctx context.Context, id, what string, done func(*phronv1.Server) bool) (*phronv1.Server, error) {
-	var last *phronv1.Server
-	err := pollUntil(ctx, what, serverTimeout, func(ctx context.Context) (bool, error) {
-		res, err := r.clients.Server.GetServer(ctx, connect.NewRequest(&phronv1.GetServerRequest{ServerId: id}))
-		if err != nil {
-			return false, err
-		}
-		last = res.Msg.GetServer()
-		if done(last) {
-			return true, nil
-		}
-		switch last.GetState() {
-		case phronv1.ServerState_SERVER_STATE_FAILED:
-			return false, fmt.Errorf("server %s failed", id)
-		case phronv1.ServerState_SERVER_STATE_DELETING, phronv1.ServerState_SERVER_STATE_DELETED:
-			return false, fmt.Errorf("server %s is being deleted", id)
-		}
-		return false, nil
-	})
-	return last, err
+	return awaitState(ctx, what, serverTimeout,
+		func(ctx context.Context) (*phronv1.Server, error) { return getServer(ctx, r.clients, id) },
+		func(s *phronv1.Server) (bool, error) {
+			if done(s) {
+				return true, nil
+			}
+			switch s.GetState() {
+			case phronv1.ServerState_SERVER_STATE_FAILED:
+				return false, fmt.Errorf("server %s failed", id)
+			case phronv1.ServerState_SERVER_STATE_DELETING, phronv1.ServerState_SERVER_STATE_DELETED:
+				return false, fmt.Errorf("server %s is being deleted", id)
+			}
+			return false, nil
+		})
 }
 
 func serverReady(s *phronv1.Server) bool {
@@ -588,14 +587,13 @@ func (r *serverResource) Create(ctx context.Context, req resource.CreateRequest,
 // doRead refreshes the model; it reports gone=true when the Server no longer
 // exists (NotFound, or state DELETED).
 func (r *serverResource) doRead(ctx context.Context, m *serverModel) (gone bool, err error) {
-	res, err := r.clients.Server.GetServer(ctx, connect.NewRequest(&phronv1.GetServerRequest{ServerId: m.ID.ValueString()}))
+	s, err := getServer(ctx, r.clients, m.ID.ValueString())
 	if isNotFound(err) {
 		return true, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	s := res.Msg.GetServer()
 	if s.GetState() == phronv1.ServerState_SERVER_STATE_DELETED {
 		return true, nil
 	}
@@ -649,11 +647,11 @@ func (r *serverResource) doUpdate(ctx context.Context, plan *serverModel, prior 
 	// A change no step above reads the Server back for (only the allowed addresses, whose call answers the
 	// attachment, not the Server) leaves state and power unknown, which Terraform refuses after an apply.
 	if plan.State.IsUnknown() || plan.Power.IsUnknown() {
-		res, err := r.clients.Server.GetServer(ctx, connect.NewRequest(&phronv1.GetServerRequest{ServerId: plan.ID.ValueString()}))
+		s, err := getServer(ctx, r.clients, plan.ID.ValueString())
 		if err != nil {
 			return err
 		}
-		applyServer(ctx, plan, res.Msg.GetServer(), false)
+		applyServer(ctx, plan, s, false)
 	}
 	return nil
 }
@@ -1073,23 +1071,15 @@ func (r *serverResource) setScheduledDiskBackups(ctx context.Context, m *serverM
 
 // doDelete deletes the Server and waits until it is gone.
 func (r *serverResource) doDelete(ctx context.Context, id string) error {
-	_, err := r.clients.Server.DeleteServer(ctx, connect.NewRequest(&phronv1.DeleteServerRequest{ServerId: id}))
-	if isNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return pollUntil(ctx, "the server to be deleted", serverTimeout, func(ctx context.Context) (bool, error) {
-		res, err := r.clients.Server.GetServer(ctx, connect.NewRequest(&phronv1.GetServerRequest{ServerId: id}))
-		if isNotFound(err) {
-			return true, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		return res.Msg.GetServer().GetState() == phronv1.ServerState_SERVER_STATE_DELETED, nil
-	})
+	return deleteUntilGone(ctx, "the server to be deleted", serverTimeout,
+		func(ctx context.Context) error {
+			_, err := r.clients.Server.DeleteServer(ctx, connect.NewRequest(&phronv1.DeleteServerRequest{ServerId: id}))
+			return err
+		},
+		func(ctx context.Context) (*phronv1.Server, error) { return getServer(ctx, r.clients, id) },
+		func(s *phronv1.Server) (bool, error) {
+			return s.GetState() == phronv1.ServerState_SERVER_STATE_DELETED, nil
+		})
 }
 
 func (r *serverResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

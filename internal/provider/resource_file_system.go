@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -228,12 +229,7 @@ func (r *fileSystemResource) Schema(_ context.Context, _ resource.SchemaRequest,
 }
 
 func (r *fileSystemResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 // rfc3339 renders a timestamp as RFC 3339 in UTC; an unset one is "".
@@ -302,19 +298,11 @@ func getFileSystem(ctx context.Context, c *Clients, id string) (*phronv1.FileSys
 	return res.Msg.GetFileSystem(), nil
 }
 
-// waitFileSystem polls the File System until done reports it settled. It returns the last answer, which the caller
+// waitFileSystem reads the File System until done reports it settled. It returns the last answer, which the caller
 // records even when the wait fails.
 func (r *fileSystemResource) waitFileSystem(ctx context.Context, id, what string, timeout time.Duration, done func(*phronv1.FileSystem) (bool, error)) (*phronv1.FileSystem, error) {
-	var last *phronv1.FileSystem
-	err := pollUntil(ctx, what, timeout, func(ctx context.Context) (bool, error) {
-		fs, err := getFileSystem(ctx, r.clients, id)
-		if err != nil {
-			return false, err
-		}
-		last = fs
-		return done(fs)
-	})
-	return last, err
+	return awaitState(ctx, what, timeout,
+		func(ctx context.Context) (*phronv1.FileSystem, error) { return getFileSystem(ctx, r.clients, id) }, done)
 }
 
 // beingDeleted returns a File System of the Workspace that is being deleted and holds the name or the bucket, or nil.
@@ -338,9 +326,9 @@ func (r *fileSystemResource) beingDeleted(ctx context.Context, workspaceID, name
 // is gone, and the same request id keeps it one attempt. After fileSystemNameWait the wait ends with an error saying
 // what holds the name. A refusal with no File System being deleted behind it is a real conflict and is returned at once.
 func (r *fileSystemResource) createWhenNameFree(ctx context.Context, req *phronv1.CreateFileSystemRequest) (*phronv1.FileSystem, error) {
-	deadline := time.Now().Add(fileSystemNameWait)
-	for {
-		var created *phronv1.FileSystem
+	var created *phronv1.FileSystem
+	var refusal error
+	err := pollUntil(ctx, "the name to be free", fileSystemNameWait, func(ctx context.Context) (bool, error) {
 		err := retryUnavailable(ctx, func() error {
 			res, err := r.clients.FileSystem.CreateFileSystem(ctx, connect.NewRequest(req))
 			if err != nil {
@@ -350,28 +338,26 @@ func (r *fileSystemResource) createWhenNameFree(ctx context.Context, req *phronv
 			return nil
 		})
 		if err == nil {
-			return created, nil
+			return true, nil
 		}
 		if connect.CodeOf(err) != connect.CodeAlreadyExists {
-			return nil, err
+			return false, err
 		}
 		busy, lookupErr := r.beingDeleted(ctx, req.GetWorkspaceId(), req.GetName(), req.GetBucket())
 		if lookupErr != nil {
-			return nil, lookupErr
+			return false, lookupErr
 		}
 		if busy == nil {
-			return nil, err
+			return false, err
 		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("the name %q or the bucket %q is still held by a File System being deleted after %s; try again once it is gone (%s)",
-				req.GetName(), req.GetBucket(), fileSystemNameWait, describe(err))
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(pollInterval):
-		}
+		refusal = err
+		return false, nil
+	})
+	if errors.Is(err, errWaitTimedOut) && refusal != nil {
+		return nil, fmt.Errorf("the name %q or the bucket %q is still held by a File System being deleted after %s; try again once it is gone (%s)",
+			req.GetName(), req.GetBucket(), fileSystemNameWait, describe(refusal))
 	}
+	return created, err
 }
 
 // doCreate makes the File System at the accepted price and waits until it is active. The id is in the model from the
@@ -531,29 +517,21 @@ func (r *fileSystemResource) Update(ctx context.Context, req resource.UpdateRequ
 // not yet copied to the bucket are deleted with the cache; without it the API refuses the delete while there are any. A
 // delete the API ends in FAILED is an error with its reason, not a wait to the timeout.
 func (r *fileSystemResource) doDelete(ctx context.Context, id string, discard bool) error {
-	_, err := r.clients.FileSystem.DeleteFileSystem(ctx, connect.NewRequest(&phronv1.DeleteFileSystemRequest{
-		FileSystemId:           id,
-		DiscardUnexportedFiles: discard,
-	}))
-	if isNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return pollUntil(ctx, "the File System to be deleted", fileSystemDeleteTimeout, func(ctx context.Context) (bool, error) {
-		fs, err := getFileSystem(ctx, r.clients, id)
-		if isNotFound(err) {
-			return true, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		if fs.GetState() == phronv1.FileSystemState_FILE_SYSTEM_STATE_FAILED {
-			return false, fmt.Errorf("the File System could not be deleted: %s", reasonOrDefault(fs))
-		}
-		return false, nil
-	})
+	return deleteUntilGone(ctx, "the File System to be deleted", fileSystemDeleteTimeout,
+		func(ctx context.Context) error {
+			_, err := r.clients.FileSystem.DeleteFileSystem(ctx, connect.NewRequest(&phronv1.DeleteFileSystemRequest{
+				FileSystemId:           id,
+				DiscardUnexportedFiles: discard,
+			}))
+			return err
+		},
+		func(ctx context.Context) (*phronv1.FileSystem, error) { return getFileSystem(ctx, r.clients, id) },
+		func(fs *phronv1.FileSystem) (bool, error) {
+			if fs.GetState() == phronv1.FileSystemState_FILE_SYSTEM_STATE_FAILED {
+				return false, fmt.Errorf("the File System could not be deleted: %s", reasonOrDefault(fs))
+			}
+			return false, nil
+		})
 }
 
 func (r *fileSystemResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

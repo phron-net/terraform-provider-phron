@@ -116,12 +116,7 @@ func (r *privateNetworkResource) Schema(_ context.Context, _ resource.SchemaRequ
 }
 
 func (r *privateNetworkResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 // applyPrivateNetwork copies what the API reports into the model. With full,
@@ -179,15 +174,16 @@ func (r *privateNetworkResource) Create(ctx context.Context, req resource.Create
 	}
 	applyPrivateNetwork(&m, created, false)
 	// The id is in state from here on: a failed wait leaves it tainted.
-	last := created
-	err = pollUntil(ctx, "the Private Network to be ready", privateNetworkTimeout, func(ctx context.Context) (bool, error) {
-		res, err := r.clients.Server.GetPrivateNetwork(ctx, connect.NewRequest(&phronv1.GetPrivateNetworkRequest{PrivateNetworkId: created.GetId()}))
-		if err != nil {
-			return false, err
-		}
-		last = res.Msg.GetPrivateNetwork()
-		return last.GetState() == phronv1.PrivateNetworkState_PRIVATE_NETWORK_STATE_READY, nil
-	})
+	last, err := awaitState(ctx, "the Private Network to be ready", privateNetworkTimeout,
+		func(ctx context.Context) (*phronv1.PrivateNetwork, error) {
+			return getPrivateNetwork(ctx, r.clients, created.GetId())
+		},
+		func(n *phronv1.PrivateNetwork) (bool, error) {
+			return n.GetState() == phronv1.PrivateNetworkState_PRIVATE_NETWORK_STATE_READY, nil
+		})
+	if last == nil {
+		last = created
+	}
 	applyPrivateNetwork(&m, last, false)
 	if err != nil {
 		addErr(&resp.Diagnostics, "Waiting for the Private Network failed", err)
@@ -201,7 +197,7 @@ func (r *privateNetworkResource) Read(ctx context.Context, req resource.ReadRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	res, err := r.clients.Server.GetPrivateNetwork(ctx, connect.NewRequest(&phronv1.GetPrivateNetworkRequest{PrivateNetworkId: m.ID.ValueString()}))
+	n, err := getPrivateNetwork(ctx, r.clients, m.ID.ValueString())
 	if isNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -210,7 +206,6 @@ func (r *privateNetworkResource) Read(ctx context.Context, req resource.ReadRequ
 		addErr(&resp.Diagnostics, "Reading the Private Network failed", err)
 		return
 	}
-	n := res.Msg.GetPrivateNetwork()
 	if n.GetState() == phronv1.PrivateNetworkState_PRIVATE_NETWORK_STATE_DELETING {
 		resp.State.RemoveResource(ctx)
 		return
@@ -249,24 +244,27 @@ func (r *privateNetworkResource) Delete(ctx context.Context, req resource.Delete
 		return
 	}
 	id := m.ID.ValueString()
-	_, err := r.clients.Server.DeletePrivateNetwork(ctx, connect.NewRequest(&phronv1.DeletePrivateNetworkRequest{PrivateNetworkId: id}))
-	if isNotFound(err) {
-		return
-	}
+	err := deleteUntilGone(ctx, "the Private Network to be deleted", privateNetworkTimeout,
+		func(ctx context.Context) error {
+			_, err := r.clients.Server.DeletePrivateNetwork(ctx, connect.NewRequest(&phronv1.DeletePrivateNetworkRequest{PrivateNetworkId: id}))
+			return err
+		},
+		func(ctx context.Context) (*phronv1.PrivateNetwork, error) {
+			return getPrivateNetwork(ctx, r.clients, id)
+		},
+		func(*phronv1.PrivateNetwork) (bool, error) { return false, nil })
 	if err != nil {
 		addErr(&resp.Diagnostics, "Deleting the Private Network failed", err)
-		return
 	}
-	err = pollUntil(ctx, "the Private Network to be deleted", privateNetworkTimeout, func(ctx context.Context) (bool, error) {
-		_, err := r.clients.Server.GetPrivateNetwork(ctx, connect.NewRequest(&phronv1.GetPrivateNetworkRequest{PrivateNetworkId: id}))
-		if isNotFound(err) {
-			return true, nil
-		}
-		return false, err
-	})
+}
+
+// getPrivateNetwork reads one Private Network.
+func getPrivateNetwork(ctx context.Context, c *Clients, id string) (*phronv1.PrivateNetwork, error) {
+	res, err := c.Server.GetPrivateNetwork(ctx, connect.NewRequest(&phronv1.GetPrivateNetworkRequest{PrivateNetworkId: id}))
 	if err != nil {
-		addErr(&resp.Diagnostics, "Waiting for the Private Network to be deleted failed", err)
+		return nil, err
 	}
+	return res.Msg.GetPrivateNetwork(), nil
 }
 
 func (r *privateNetworkResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {

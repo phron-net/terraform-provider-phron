@@ -127,12 +127,7 @@ func (r *fileSystemMountResource) Schema(_ context.Context, _ resource.SchemaReq
 }
 
 func (r *fileSystemMountResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 // applyFileSystemMount copies what the API reports into the model.
@@ -242,20 +237,19 @@ func (r *fileSystemMountResource) Update(_ context.Context, _ resource.UpdateReq
 // System, is a plain destroy. The Server must be stopped (the API refuses otherwise).
 func (r *fileSystemMountResource) doDelete(ctx context.Context, m *fileSystemMountModel) error {
 	id, fsID, serverID := m.ID.ValueString(), m.FileSystemID.ValueString(), m.ServerID.ValueString()
-	_, err := r.clients.FileSystem.DetachMount(ctx, connect.NewRequest(&phronv1.DetachMountRequest{MountId: id}))
-	if err != nil && !isNotFound(err) {
-		return err
-	}
-	err = pollUntil(ctx, "the Mount to leave the File System", fileSystemMountDetachTimeout, func(ctx context.Context) (bool, error) {
-		mt, err := r.findFileSystemMount(ctx, fsID, id)
-		if isNotFound(err) {
-			return true, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		return mt == nil, nil
-	})
+	err := deleteUntilGone(ctx, "the Mount to leave the File System", fileSystemMountDetachTimeout,
+		func(ctx context.Context) error {
+			_, err := r.clients.FileSystem.DetachMount(ctx, connect.NewRequest(&phronv1.DetachMountRequest{MountId: id}))
+			return err
+		},
+		func(ctx context.Context) (*phronv1.Mount, error) {
+			mt, err := r.findFileSystemMount(ctx, fsID, id)
+			if err == nil && mt == nil {
+				return nil, errNotFound("mount " + id)
+			}
+			return mt, err
+		},
+		func(*phronv1.Mount) (bool, error) { return false, nil })
 	if err != nil {
 		return err
 	}

@@ -6,8 +6,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-
-	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
 )
 
 var _ datasource.DataSourceWithConfigure = (*loadBalancerDataSource)(nil)
@@ -80,12 +78,7 @@ func (d *loadBalancerDataSource) Read(ctx context.Context, req datasource.ReadRe
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var lb *phronv1.LoadBalancer
-	err := retryUnavailable(ctx, func() error {
-		var err error
-		lb, err = getLoadBalancer(ctx, d.clients, m.ID.ValueString())
-		return err
-	})
+	lb, err := getLoadBalancer(ctx, d.clients, m.ID.ValueString())
 	if err != nil {
 		addErr(&resp.Diagnostics, "Reading the load balancer failed", err)
 		return

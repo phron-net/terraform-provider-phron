@@ -36,14 +36,53 @@ type Clients struct {
 
 // NewClients builds the clients over httpClient. The API is plain Connect
 // (JSON over HTTP POST), as the console's API clients page shows with curl.
+// Every read-only call is retried while the API answers Unavailable (retryReads).
 func NewClients(httpClient connect.HTTPClient, endpoint string) *Clients {
 	endpoint = strings.TrimRight(endpoint, "/")
+	opts := []connect.ClientOption{connect.WithProtoJSON(), connect.WithInterceptors(retryReads())}
 	return &Clients{
-		Server:       phronv1connect.NewServerServiceClient(httpClient, endpoint, connect.WithProtoJSON()),
-		Storage:      phronv1connect.NewStorageServiceClient(httpClient, endpoint, connect.WithProtoJSON()),
-		FileSystem:   phronv1connect.NewFileSystemServiceClient(httpClient, endpoint, connect.WithProtoJSON()),
-		LoadBalancer: phronv1connect.NewLoadBalancerServiceClient(httpClient, endpoint, connect.WithProtoJSON()),
+		Server:       phronv1connect.NewServerServiceClient(httpClient, endpoint, opts...),
+		Storage:      phronv1connect.NewStorageServiceClient(httpClient, endpoint, opts...),
+		FileSystem:   phronv1connect.NewFileSystemServiceClient(httpClient, endpoint, opts...),
+		LoadBalancer: phronv1connect.NewLoadBalancerServiceClient(httpClient, endpoint, opts...),
 	}
+}
+
+// readOnly reports whether a procedure ("/zonhoren.phron.v1.ServerService/GetServer") only reads: its method is a Get,
+// List or Quote. The API's protos carry no idempotency level, so the method name is the rule.
+func readOnly(procedure string) bool {
+	method := procedure[strings.LastIndex(procedure, "/")+1:]
+	return strings.HasPrefix(method, "Get") || strings.HasPrefix(method, "List") || strings.HasPrefix(method, "Quote")
+}
+
+// retryReads runs a read-only call again while it fails with Unavailable (a gateway 429 or a dropped connection),
+// as retryUnavailable does. A call that changes something is sent once; the ones that are safe to repeat (a create with
+// a request id) retry at their call site.
+func retryReads() connect.UnaryInterceptorFunc {
+	return func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			if !readOnly(req.Spec().Procedure) {
+				return next(ctx, req)
+			}
+			var res connect.AnyResponse
+			err := retryUnavailable(ctx, func() error {
+				var err error
+				res, err = next(ctx, req)
+				return err
+			})
+			return res, err
+		}
+	}
+}
+
+// configureResource gives a resource the provider's clients in its Configure method.
+func configureResource(req resource.ConfigureRequest, resp *resource.ConfigureResponse, dst **Clients) {
+	c, err := clientsFrom(req.ProviderData)
+	if err != nil {
+		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
+		return
+	}
+	*dst = c
 }
 
 var _ provider.Provider = (*phronProvider)(nil)

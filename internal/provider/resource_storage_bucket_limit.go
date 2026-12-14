@@ -84,12 +84,7 @@ func (r *storageBucketLimitResource) Schema(_ context.Context, _ resource.Schema
 }
 
 func (r *storageBucketLimitResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 func phaseWord(b *phronv1.StorageBucketItem) types.String {

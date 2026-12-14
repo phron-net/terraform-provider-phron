@@ -239,12 +239,7 @@ func (r *loadBalancerResource) Schema(_ context.Context, _ resource.SchemaReques
 }
 
 func (r *loadBalancerResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 // ValidateConfig checks the rules that span listeners: unique ports, the health check's path against its protocol, and
@@ -418,16 +413,11 @@ func getLoadBalancer(ctx context.Context, c *Clients, id string) (*phronv1.LoadB
 // waitLoadBalancerActive polls the load balancer until it is active. It returns the last answer, which the caller
 // records even when the wait fails.
 func (r *loadBalancerResource) waitLoadBalancerActive(ctx context.Context, id string) (*phronv1.LoadBalancer, error) {
-	var last *phronv1.LoadBalancer
-	err := pollUntil(ctx, "the load balancer to be active", loadBalancerTimeout, func(ctx context.Context) (bool, error) {
-		lb, err := getLoadBalancer(ctx, r.clients, id)
-		if err != nil {
-			return false, err
-		}
-		last = lb
-		return lb.GetState() == phronv1.LoadBalancerState_LOAD_BALANCER_STATE_ACTIVE, nil
-	})
-	return last, err
+	return awaitState(ctx, "the load balancer to be active", loadBalancerTimeout,
+		func(ctx context.Context) (*phronv1.LoadBalancer, error) { return getLoadBalancer(ctx, r.clients, id) },
+		func(lb *phronv1.LoadBalancer) (bool, error) {
+			return lb.GetState() == phronv1.LoadBalancerState_LOAD_BALANCER_STATE_ACTIVE, nil
+		})
 }
 
 // doCreate makes the load balancer and waits until it is active. The id is in the model from the moment the API

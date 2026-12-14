@@ -88,6 +88,9 @@ func retryUnavailable(ctx context.Context, f func() error) error {
 	return err
 }
 
+// errWaitTimedOut is wrapped by the error pollUntil returns when its timeout passes.
+var errWaitTimedOut = errors.New("timed out")
+
 // pollUntil calls f every pollInterval until it reports done, fails, or the
 // timeout passes. An Unavailable error from f is treated as "not yet".
 func pollUntil(ctx context.Context, what string, timeout time.Duration, f func(ctx context.Context) (bool, error)) error {
@@ -103,7 +106,7 @@ func pollUntil(ctx context.Context, what string, timeout time.Duration, f func(c
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("timed out waiting for %s", what)
+			return fmt.Errorf("%w waiting for %s", errWaitTimedOut, what)
 		case <-time.After(pollInterval):
 		}
 	}

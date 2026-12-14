@@ -153,12 +153,7 @@ func (r *storageKeyResource) Schema(_ context.Context, _ resource.SchemaRequest,
 }
 
 func (r *storageKeyResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 func presetToProto(s string) (phronv1.StoragePermissionPreset, error) {

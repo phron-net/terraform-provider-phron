@@ -85,12 +85,7 @@ func (r *dedicatedStorageBlocksResource) Schema(_ context.Context, _ resource.Sc
 }
 
 func (r *dedicatedStorageBlocksResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 // buy sends the purchase with a request_id made for this attempt and keeps it for every retry of the call, so the API
@@ -116,22 +111,11 @@ func (r *dedicatedStorageBlocksResource) buy(ctx context.Context, m *dedicatedSt
 // waitUsable waits until the storage has finished taking the added space: the API answers the purchase at once, and the
 // space is usable once the storage is active again.
 func (r *dedicatedStorageBlocksResource) waitUsable(ctx context.Context, m *dedicatedStorageBlocksModel) error {
-	return pollUntil(ctx, "the added space to be ready", storageTimeout, func(ctx context.Context) (bool, error) {
-		h, err := findHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.DedicatedStorageID.ValueString())
-		if err != nil {
-			return false, err
-		}
-		if h == nil {
-			return false, fmt.Errorf("the dedicated storage %s is gone", m.DedicatedStorageID.ValueString())
-		}
-		switch h.GetState() {
-		case phronv1.StorageTenantState_STORAGE_TENANT_STATE_PROVISIONING:
-			return false, nil
-		case phronv1.StorageTenantState_STORAGE_TENANT_STATE_FAILED:
-			return false, fmt.Errorf("the dedicated storage %s is in the failed state", m.DedicatedStorageID.ValueString())
-		}
-		return true, nil
-	})
+	_, err := awaitState(ctx, "the added space to be ready", storageTimeout,
+		func(ctx context.Context) (*phronv1.DedicatedHive, error) {
+			return getHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.DedicatedStorageID.ValueString())
+		}, hiveUsable)
+	return err
 }
 
 func (r *dedicatedStorageBlocksResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

@@ -84,12 +84,7 @@ func (r *serverBmcResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 }
 
 func (r *serverBmcResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 // fromServer copies what Server.bmc states; gone=true when the BMC is off.

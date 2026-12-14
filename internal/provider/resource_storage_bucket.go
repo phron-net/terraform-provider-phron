@@ -103,12 +103,7 @@ func (r *storageBucketResource) Schema(_ context.Context, _ resource.SchemaReque
 }
 
 func (r *storageBucketResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 func (m *storageBucketModel) createRequest() *phronv1.CreateStorageBucketRequest {

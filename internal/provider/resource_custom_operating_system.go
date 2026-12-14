@@ -277,12 +277,7 @@ func (r *customOSResource) ValidateConfig(ctx context.Context, req resource.Vali
 }
 
 func (r *customOSResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 // createTimeout reads timeouts.create, or returns the default.
@@ -467,22 +462,23 @@ func (m *customOSModel) createRequest(ctx context.Context, requestID string) (*p
 // waitCustomOS polls GetCustomOperatingSystem until the import is READY. A
 // FAILED import ends the wait with its failure reason.
 func (r *customOSResource) waitCustomOS(ctx context.Context, id string, timeout time.Duration) (*phronv1.CustomOperatingSystem, error) {
-	var last *phronv1.CustomOperatingSystem
-	err := pollUntil(ctx, "the Custom Operating System to be ready", timeout, func(ctx context.Context) (bool, error) {
-		res, err := r.clients.Server.GetCustomOperatingSystem(ctx, connect.NewRequest(&phronv1.GetCustomOperatingSystemRequest{CustomOperatingSystemId: id}))
-		if err != nil {
-			return false, err
-		}
-		last = res.Msg.GetCustomOperatingSystem()
-		switch last.GetState() {
-		case phronv1.CustomOperatingSystemState_CUSTOM_OPERATING_SYSTEM_STATE_READY:
-			return true, nil
-		case phronv1.CustomOperatingSystemState_CUSTOM_OPERATING_SYSTEM_STATE_FAILED:
-			return false, fmt.Errorf("the import of Custom Operating System %s failed: %s", id, last.GetFailureReason())
-		}
-		return false, nil
-	})
-	return last, err
+	return awaitState(ctx, "the Custom Operating System to be ready", timeout,
+		func(ctx context.Context) (*phronv1.CustomOperatingSystem, error) {
+			res, err := r.clients.Server.GetCustomOperatingSystem(ctx, connect.NewRequest(&phronv1.GetCustomOperatingSystemRequest{CustomOperatingSystemId: id}))
+			if err != nil {
+				return nil, err
+			}
+			return res.Msg.GetCustomOperatingSystem(), nil
+		},
+		func(c *phronv1.CustomOperatingSystem) (bool, error) {
+			switch c.GetState() {
+			case phronv1.CustomOperatingSystemState_CUSTOM_OPERATING_SYSTEM_STATE_READY:
+				return true, nil
+			case phronv1.CustomOperatingSystemState_CUSTOM_OPERATING_SYSTEM_STATE_FAILED:
+				return false, fmt.Errorf("the import of Custom Operating System %s failed: %s", id, c.GetFailureReason())
+			}
+			return false, nil
+		})
 }
 
 // doCreate creates the Custom Operating System and waits until it is ready.

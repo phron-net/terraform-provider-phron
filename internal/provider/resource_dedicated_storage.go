@@ -142,12 +142,7 @@ func (r *dedicatedStorageResource) Schema(_ context.Context, _ resource.SchemaRe
 }
 
 func (r *dedicatedStorageResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	c, err := clientsFrom(req.ProviderData)
-	if err != nil {
-		resp.Diagnostics.AddError("Unexpected provider data", err.Error())
-		return
-	}
-	r.clients = c
+	configureResource(req, resp, &r.clients)
 }
 
 // fromHive copies what the API answers into the model.
@@ -199,6 +194,27 @@ func findHive(ctx context.Context, c *Clients, workspaceID, id string) (*phronv1
 	return nil, nil
 }
 
+// getHive reads one dedicated storage of the Workspace; one the list no longer has is NotFound.
+func getHive(ctx context.Context, c *Clients, workspaceID, id string) (*phronv1.DedicatedHive, error) {
+	h, err := findHive(ctx, c, workspaceID, id)
+	if err == nil && h == nil {
+		return nil, errNotFound("dedicated storage " + id)
+	}
+	return h, err
+}
+
+// hiveUsable reports whether a dedicated storage has finished preparing or taking added space: it is no longer
+// provisioning. A failed storage ends the wait with an error.
+func hiveUsable(h *phronv1.DedicatedHive) (bool, error) {
+	switch h.GetState() {
+	case phronv1.StorageTenantState_STORAGE_TENANT_STATE_PROVISIONING:
+		return false, nil
+	case phronv1.StorageTenantState_STORAGE_TENANT_STATE_FAILED:
+		return false, fmt.Errorf("the dedicated storage %s is in the failed state; destroy it and create a new one", h.GetId())
+	}
+	return true, nil
+}
+
 func (r *dedicatedStorageResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var m dedicatedStorageModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
@@ -232,23 +248,13 @@ func (r *dedicatedStorageResource) Create(ctx context.Context, req resource.Crea
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	err = pollUntil(ctx, "the dedicated storage to be ready", storageTimeout, func(ctx context.Context) (bool, error) {
-		h, err := findHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.ID.ValueString())
-		if err != nil {
-			return false, err
-		}
-		if h == nil {
-			return false, fmt.Errorf("the dedicated storage %s is gone", m.ID.ValueString())
-		}
-		m.fromHive(h)
-		switch h.GetState() {
-		case phronv1.StorageTenantState_STORAGE_TENANT_STATE_PROVISIONING:
-			return false, nil
-		case phronv1.StorageTenantState_STORAGE_TENANT_STATE_FAILED:
-			return false, fmt.Errorf("the dedicated storage could not be prepared; destroy it and create a new one")
-		}
-		return true, nil
-	})
+	last, err := awaitState(ctx, "the dedicated storage to be ready", storageTimeout,
+		func(ctx context.Context) (*phronv1.DedicatedHive, error) {
+			return getHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.ID.ValueString())
+		}, hiveUsable)
+	if last != nil {
+		m.fromHive(last)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 	if err != nil {
 		addErr(&resp.Diagnostics, "Preparing the dedicated storage failed", err)
@@ -294,28 +300,22 @@ func (r *dedicatedStorageResource) Delete(ctx context.Context, req resource.Dele
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	_, err := r.clients.Storage.DeleteStorage(ctx, connect.NewRequest(&phronv1.DeleteStorageRequest{
-		// The API asks for the storage's name as the typed confirmation.
-		Confirmation:    m.Name.ValueString(),
-		WorkspaceId:     m.WorkspaceID.ValueString(),
-		DedicatedHiveId: m.ID.ValueString(),
-	}))
-	if isNotFound(err) {
-		return
-	}
-	if err != nil {
-		addErr(&resp.Diagnostics, "Deleting the dedicated storage failed", err)
-		return
-	}
 	// The storage keeps its name until the delete has finished, so wait for it to be gone: a destroy followed by a
 	// create of the same name would otherwise be refused as a duplicate.
-	err = pollUntil(ctx, "the dedicated storage to be deleted", storageTimeout, func(ctx context.Context) (bool, error) {
-		h, err := findHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.ID.ValueString())
-		if err != nil {
-			return false, err
-		}
-		return h == nil, nil
-	})
+	err := deleteUntilGone(ctx, "the dedicated storage to be deleted", storageTimeout,
+		func(ctx context.Context) error {
+			_, err := r.clients.Storage.DeleteStorage(ctx, connect.NewRequest(&phronv1.DeleteStorageRequest{
+				// The API asks for the storage's name as the typed confirmation.
+				Confirmation:    m.Name.ValueString(),
+				WorkspaceId:     m.WorkspaceID.ValueString(),
+				DedicatedHiveId: m.ID.ValueString(),
+			}))
+			return err
+		},
+		func(ctx context.Context) (*phronv1.DedicatedHive, error) {
+			return getHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.ID.ValueString())
+		},
+		func(*phronv1.DedicatedHive) (bool, error) { return false, nil })
 	if err != nil {
 		addErr(&resp.Diagnostics, "Deleting the dedicated storage failed", err)
 	}

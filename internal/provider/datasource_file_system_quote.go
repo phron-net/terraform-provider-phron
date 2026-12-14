@@ -89,34 +89,26 @@ func (d *fileSystemQuoteDataSource) Read(ctx context.Context, req datasource.Rea
 			"Set location (for a new File System) or file_system_id (to price a resize of one).")
 		return
 	}
-	var q *phronv1.QuoteFileSystemResponse
-	err := retryUnavailable(ctx, func() error {
-		res, err := d.clients.FileSystem.QuoteFileSystem(ctx, connect.NewRequest(&phronv1.QuoteFileSystemRequest{
-			WorkspaceId:  m.WorkspaceID.ValueString(),
-			Location:     m.Location.ValueString(),
-			CacheSizeGib: int32(m.CacheSizeGiB.ValueInt64()),
-			FileSystemId: m.FileSystemID.ValueString(),
-		}))
-		if err != nil {
-			return err
-		}
-		q = res.Msg
-		return nil
-	})
+	res, err := d.clients.FileSystem.QuoteFileSystem(ctx, connect.NewRequest(&phronv1.QuoteFileSystemRequest{
+		WorkspaceId:  m.WorkspaceID.ValueString(),
+		Location:     m.Location.ValueString(),
+		CacheSizeGib: int32(m.CacheSizeGiB.ValueInt64()),
+		FileSystemId: m.FileSystemID.ValueString(),
+	}))
 	if err != nil {
 		addErr(&resp.Diagnostics, "Quoting the File System failed", err)
 		return
 	}
-	p := q.GetPrice()
+	p := res.Msg.GetPrice()
 	m.Currency = types.StringValue(p.GetCurrency())
 	m.HourlyPrice = types.StringValue(p.GetHourlyPrice())
 	m.CacheGiBHourlyPrice = types.StringValue(p.GetCacheGibHourlyPrice())
 	m.FileSystemHourlyPrice = types.StringValue(p.GetFileSystemHourlyPrice())
 	m.OperationsPricePerMillion = types.StringValue(p.GetOperationsPricePerMillion())
 	m.FreeOperationsPerMonth = types.Int64Value(p.GetFreeOperationsPerMonth())
-	m.Available = types.BoolValue(q.GetAvailable())
-	m.UnavailableReason = types.StringValue(q.GetUnavailableReason())
-	m.InUse = types.Int64Value(int64(q.GetInUse()))
-	m.Limit = types.Int64Value(int64(q.GetLimit()))
+	m.Available = types.BoolValue(res.Msg.GetAvailable())
+	m.UnavailableReason = types.StringValue(res.Msg.GetUnavailableReason())
+	m.InUse = types.Int64Value(int64(res.Msg.GetInUse()))
+	m.Limit = types.Int64Value(int64(res.Msg.GetLimit()))
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
