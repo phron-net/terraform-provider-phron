@@ -229,7 +229,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					"It is set when the Server is created and not afterwards: the apply quotes the commitment, creates the Server and buys the commitment as one operation, and waits until both are done (or neither happens: when the purchase is refused, nothing is created and nothing is charged, and the apply fails with the reason). " +
 					"If the price or the terms changed after they were quoted, the apply fails and nothing is bought: run it again so the new terms are quoted. If the Organization's commitments already cover the Server, none is bought and the apply warns. " +
 					"Buying a commitment needs an API client whose Role allows buying one (otherwise the apply fails and says to ask an Admin of your Organization) and an Organization with a billing account (otherwise the create of a Server fails and says the Organization has none yet); in both cases nothing is created, resized or charged. " +
-					"A change of it on an existing Server (adding, changing or removing it) is refused when the plan is made, and never replaces the Server, because a commitment keeps running when its Server is deleted; a Server created without one cannot be given one later. The value is kept as configured: the API does not report it back. " +
+					"A change of it on an existing Server (adding, changing or removing it) is refused when the plan is made, and never replaces the Server, because a commitment keeps running when its Server is deleted; a Server created without one cannot be given one later. The API reports the term back once the commitment is held, so an imported Server shows it; a Server created before the API reported it has no term to show. " +
 					"Resizing a Lite Server to a size that adds vCPUs, memory or disk the Organization's commitments do not cover buys the added units with a commitment of this term, paid up front when the resize is applied. The plan shows the units and the amount, tax included; the apply asks for the price again and buys at the price quoted then, so the amount can differ when the price changed after the plan. The resize and the purchase are one operation: when the purchase is refused (the price or the terms changed again while it was ordered, or the payment failed) the Server keeps its size, nothing is charged, and the apply fails with the reason. A resize that adds nothing uncovered, a shrink and a resize of a Standard or Dedicated Server buy nothing. A resize that needs a commitment and has none in the configuration is refused when the plan is made.",
 			},
 			"user_data": schema.StringAttribute{
@@ -411,6 +411,11 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	m.ScheduledDiskBackups = types.BoolValue(s.GetScheduledDiskBackupsEnrolled())
 	m.Firmware = types.StringValue(firmwareWord(s.GetFirmware()))
 	m.TPM = types.BoolValue(s.GetTpm())
+	// The term the Server was created with, once its create order is COMPLETED. Unreported (no term yet, or no commitment
+	// at create) the model keeps what it has, so an apply that reads no term shows no change.
+	if s.CommitmentTermMonths != nil {
+		m.Commitment = types.Int64Value(int64(s.GetCommitmentTermMonths()))
+	}
 	media := make([]attr.Value, 0, len(s.GetInstallMedia()))
 	for _, im := range s.GetInstallMedia() {
 		media = append(media, types.StringValue(im.GetInstallMediaId()))

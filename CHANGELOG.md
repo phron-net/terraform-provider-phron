@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.3
+
+- A Server's `commitment` is read from the API: the term its create order was bought with (18 months for a Lite Server). `terraform import` of a Lite Server now sets `commitment = 18`, so the Server plans without a change and without a "commitment is set at creation only" error. A Server created before the API reported the term keeps the value in its state, and on import it has none.
+- The `commitment` description and `docs/resources/server.md` say the API reports the term back.
+- Requires `github.com/phron-net/api` v0.73.0 (`Server.commitment_term_months`, optional, unset without a commitment at create).
+
 ## 0.33.2
 
 - A Lite Server is sold on an 18-month commitment only: a Lite Server (`tier = "lite"`) with `commitment = 36` is refused at validate, before any call to the API, and the error says to set `commitment = 18`. The error for a Lite Server with no commitment says the same. Standard and Dedicated Servers still take 18 or 36 months. The `commitment` description and the example say so.
