@@ -247,7 +247,7 @@ func formatMoney(m *phronv1.CommitmentMoney) string {
 // commitment to buy it with.
 func needsCommitmentError(uncovered []*phronv1.ServerCommitmentCoverage) (summary, detail string) {
 	return "The resize adds usage that no commitment covers",
-		fmt.Sprintf("The new size adds %s that the Organization's commitments do not cover. A commitment is needed to buy them, and the configuration sets none. Set commitment to the term the Server was bought with (18 or 36 months), or keep the Server's size.", addedUnits(uncovered))
+		fmt.Sprintf("The new size adds %s that the Organization's commitments do not cover. A commitment is needed to buy them, and the configuration sets none. Set commitment = 18 (months), the term a Lite Server is sold on, or keep the Server's size.", addedUnits(uncovered))
 }
 
 // planLiteResize shows, when the plan is made, what a resize of a Lite Server buys. It quotes the commitment (a quote writes

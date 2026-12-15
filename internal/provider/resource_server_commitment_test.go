@@ -12,7 +12,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 
@@ -58,7 +60,7 @@ func TestPickCommitmentOffer(t *testing.T) {
 		want   string // the key, or "" for no offer
 	}{
 		{phronv1.ServerTier_SERVER_TIER_LITE, 18, "lite-server-18m"},
-		{phronv1.ServerTier_SERVER_TIER_LITE, 36, "lite-server-3y"},
+		{phronv1.ServerTier_SERVER_TIER_LITE, 36, ""},
 		{phronv1.ServerTier_SERVER_TIER_SHARED, 18, "server-18m"},
 		{phronv1.ServerTier_SERVER_TIER_DEDICATED, 18, "server-18m"},
 		{phronv1.ServerTier_SERVER_TIER_SHARED, 36, ""},
@@ -91,7 +93,6 @@ func TestServerCreateWithCommitment(t *testing.T) {
 		version int32
 	}{
 		{"lite", 18, "lite-server-18m", 3},
-		{"lite", 36, "lite-server-3y", 4},
 		{"shared", 18, "server-18m", 2},
 	} {
 		t.Run(fmt.Sprintf("%s %d months", c.tier, c.months), func(t *testing.T) {
@@ -214,7 +215,7 @@ func TestServerCreateCommitmentRefusedAfterTheBuild(t *testing.T) {
 	}
 	fake.commit.reason = "The Server could not be built."
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
-	m := committedModel("lite", 36)
+	m := committedModel("lite", 18)
 	err := r.doCreate(context.Background(), m, &diag.Diagnostics{})
 	if err == nil {
 		t.Fatal("a refused commitment must fail the create")
@@ -345,9 +346,8 @@ func TestServerCreateCommitmentNoBillingAccount(t *testing.T) {
 // A term that is not on sale for the size fails before anything is created.
 func TestServerCreateCommitmentNoOfferForTheTerm(t *testing.T) {
 	fake := commitmentFake()
-	fake.commit.offers = fake.commit.offers[:2] // no 36-month Lite offer
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
-	m := committedModel("lite", 36)
+	m := committedModel("lite", 36) // the API sells no 36-month Lite offer
 	err := r.doCreate(context.Background(), m, &diag.Diagnostics{})
 	if err == nil || err.Error() != "no commitment of 36 months is on sale for this size yet" {
 		t.Fatalf("want the no-offer error, got %v", err)
@@ -505,6 +505,71 @@ func TestServerReplaceAttributesMatchTheSchema(t *testing.T) {
 	}
 }
 
+// validateServerConfig runs the resource's ValidateConfig on the configuration of a Server with a platform Operating
+// System, the tier and the commitment (nil for none, tftypes.UnknownValue for one not known yet), and returns what it said.
+func validateServerConfig(t *testing.T, tier, commitment any) diag.Diagnostics {
+	t.Helper()
+	ctx := context.Background()
+	r := &serverResource{}
+	var schemaResp fwresource.SchemaResponse
+	r.Schema(ctx, fwresource.SchemaRequest{}, &schemaResp)
+	objectType, ok := schemaResp.Schema.Type().TerraformType(ctx).(tftypes.Object)
+	if !ok {
+		t.Fatal("the schema is not an object")
+	}
+	values := map[string]tftypes.Value{}
+	for name, attrType := range objectType.AttributeTypes {
+		values[name] = tftypes.NewValue(attrType, nil)
+	}
+	values["name"] = tftypes.NewValue(tftypes.String, "web")
+	values["operating_system_id"] = tftypes.NewValue(tftypes.String, "debian-13")
+	values["tier"] = tftypes.NewValue(tftypes.String, tier)
+	values["commitment"] = tftypes.NewValue(tftypes.Number, commitment)
+	var resp fwresource.ValidateConfigResponse
+	r.ValidateConfig(ctx, fwresource.ValidateConfigRequest{Config: tfsdk.Config{Schema: schemaResp.Schema, Raw: tftypes.NewValue(objectType, values)}}, &resp)
+	return resp.Diagnostics
+}
+
+// A Lite Server is sold on a commitment of 18 months only, and the configuration that says otherwise is refused when it is
+// validated, before any call to the API, with what to set. The other tiers take 18 or 36 months, as before.
+func TestValidateServerCommitmentByTier(t *testing.T) {
+	const (
+		needsOne = "A Lite Server is sold only with a commitment. Set commitment = 18 (months, paid up front); it is bought with the Server when the Server is created."
+		only18   = "A Lite Server is sold on an 18-month commitment only: set commitment to 18."
+	)
+	for _, c := range []struct {
+		name            string
+		tier            any    // nil for none
+		commitment      any    // nil for none
+		summary, detail string // of the one error, or "" for none
+	}{
+		{"Lite, 18 months", "lite", 18, "", ""},
+		{"Lite, 36 months", "lite", 36, "A Lite Server is sold on 18 months only", only18},
+		{"Lite, another term", "lite", 24, "A Lite Server is sold on 18 months only", only18},
+		{"Lite, none", "lite", nil, "A Lite Server needs a commitment", needsOne},
+		{"Lite, not known yet", "lite", tftypes.UnknownValue, "", ""},
+		{"Standard, 18 months", "shared", 18, "", ""},
+		{"Standard, 36 months", "shared", 36, "", ""},
+		{"Standard, none", "shared", nil, "", ""},
+		{"Dedicated, 18 months", "dedicated", 18, "", ""},
+		{"Dedicated, 36 months", "dedicated", 36, "", ""},
+		{"no tier (Standard), 36 months", nil, 36, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			diags := validateServerConfig(t, c.tier, c.commitment)
+			if c.summary == "" {
+				if len(diags) != 0 {
+					t.Fatalf("want no diagnostics, got %v", diags)
+				}
+				return
+			}
+			if len(diags) != 1 || diags.ErrorsCount() != 1 || diags[0].Summary() != c.summary || diags[0].Detail() != c.detail {
+				t.Fatalf("want the one error %q: %q, got %v", c.summary, c.detail, diags)
+			}
+		})
+	}
+}
+
 func liteServerConfig(extra string) string {
 	return serverConfig(`
   tier       = "lite"
@@ -534,7 +599,7 @@ func TestPlanApplyServerCommitment(t *testing.T) {
 		},
 		resource.TestStep{
 			Config:      liteServerConfig(`  commitment = 36`),
-			ExpectError: regexp.MustCompile(`set at creation only`),
+			ExpectError: regexp.MustCompile(`Lite Server is sold on 18 months only`),
 		},
 		resource.TestStep{
 			Config:           liteServerConfig(`  commitment = 18`),

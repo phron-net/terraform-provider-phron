@@ -54,7 +54,6 @@ func TestLiteResizeBuysTheUncoveredPartWithACommitment(t *testing.T) {
 		version int32
 	}{
 		{"18 months", 18, nil, "lite-server-18m", 3},
-		{"36 months", 36, nil, "lite-server-3y", 4},
 		{"only the disk is uncovered", 18, map[string]bool{"vcpu": true, "memory": true}, "lite-server-18m", 3},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -271,10 +270,10 @@ func TestLiteResizeCallerMayNotBuy(t *testing.T) {
 
 // A term that is not on sale fails before anything is resized.
 func TestLiteResizeNoOfferForTheTerm(t *testing.T) {
-	r, fake, m := liteFixture(t, 36)
-	fake.commit.offers = fake.commit.offers[:2] // no 36-month Lite offer
+	r, fake, m := liteFixture(t, 18)
+	fake.commit.offers = fake.commit.offers[:1] // the Lite offer is no longer on sale
 	err := r.doUpdate(context.Background(), grown(m), m, &diag.Diagnostics{})
-	if err == nil || err.Error() != "no commitment of 36 months is on sale for this size yet" {
+	if err == nil || err.Error() != "no commitment of 18 months is on sale for this size yet" {
 		t.Fatalf("want the no-offer error, got %v", err)
 	}
 	if len(fake.resizes) != 0 {
@@ -338,7 +337,6 @@ func TestPlanLiteResize(t *testing.T) {
 	}{
 		{name: "grows, the commitment is bought", months: 18, errors: 0, warned: 1, summary: "This resize buys a commitment", quotes: 2,
 			want: []string{"2 vCPUs, 16 GiB of memory and 20 GiB of disk", "a commitment of 18 months", "paid up front", "123.45 EUR, tax included", "buys at the price quoted then"}},
-		{name: "36 months", months: 36, warned: 1, summary: "This resize buys a commitment", quotes: 2, want: []string{"a commitment of 36 months", "123.45 EUR"}},
 		{name: "only the disk is uncovered", months: 18, warned: 1, summary: "This resize buys a commitment", quotes: 2,
 			setup: func(c *fakeCommitments) { c.coveredResources = map[string]bool{"vcpu": true, "memory": true} },
 			want:  []string{"adds 20 GiB of disk that"}},
@@ -368,9 +366,9 @@ func TestPlanLiteResize(t *testing.T) {
 		{name: "the role may not buy", months: 18, warned: 1, summary: "The resize cannot buy its commitment", quotes: 1,
 			setup: func(c *fakeCommitments) { c.cannotBuy = true },
 			want:  []string{"Your role does not allow buying a commitment. Ask an Admin of your Organization.", "buys a commitment of 18 months"}},
-		{name: "the term is not on sale", months: 36, warned: 1, summary: "The resize cannot buy its commitment", quotes: 1,
-			setup: func(c *fakeCommitments) { c.offers = c.offers[:2] },
-			want:  []string{"no commitment of 36 months is on sale for this size yet", "the apply would fail"}},
+		{name: "the term is not on sale", months: 18, warned: 1, summary: "The resize cannot buy its commitment", quotes: 1,
+			setup: func(c *fakeCommitments) { c.offers = c.offers[:1] },
+			want:  []string{"no commitment of 18 months is on sale for this size yet", "the apply would fail"}},
 		{name: "the quote cannot be made", months: 18, warned: 1, summary: "The commitments could not be checked", quotes: 1,
 			prior: func(m *serverModel) *serverModel { m.ID = types.StringValue("srv-404"); return m },
 			want:  []string{"not_found", "buys a commitment for the added usage if one is needed"}},
@@ -464,7 +462,7 @@ func TestPlanApplyLiteResize(t *testing.T) {
 		},
 		resource.TestStep{
 			Config:      grownConfig(`  commitment = 36`),
-			ExpectError: regexp.MustCompile(`set at creation only`),
+			ExpectError: regexp.MustCompile(`Lite Server is sold on 18 months only`),
 		},
 		resource.TestStep{
 			Config:           grownConfig(`  commitment = 18`),

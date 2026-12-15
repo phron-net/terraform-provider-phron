@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.2
+
+- A Lite Server is sold on an 18-month commitment only: a Lite Server (`tier = "lite"`) with `commitment = 36` is refused at validate, before any call to the API, and the error says to set `commitment = 18`. The error for a Lite Server with no commitment says the same. Standard and Dedicated Servers still take 18 or 36 months. The `commitment` description and the example say so.
+- Requires `github.com/phron-net/api` v0.70.0 (unchanged).
+
 ## 0.33.1
 
 - Fix: the refusal of a commitment said that buying one needs "an API client whose Role manages billing", which was wrong. A create or a resize whose API client's Role does not allow buying a commitment now fails with "Your role does not allow buying a commitment. Ask an Admin of your Organization.", the sentence the console shows, and the plan of a Lite resize that would buy one warns with the same sentence; nothing is created, resized or charged. The `commitment` description and the 0.32.0 and 0.33.0 entries below said the same wrong thing and are corrected.

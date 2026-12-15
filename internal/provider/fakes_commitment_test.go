@@ -54,12 +54,11 @@ type fakeCommitments struct {
 	pending map[string]*phronv1.ServerSize
 }
 
-// fakeLiteOffers are a Lite offer of each term and a Standard offer of the 18-month term, as the API names them.
+// fakeLiteOffers are the Lite offer (18 months only) and a Standard offer of the 18-month term, as the API names them.
 func fakeLiteOffers() []*phronv1.ServerCommitmentOffer {
 	return []*phronv1.ServerCommitmentOffer{
 		{Key: "server-18m", TermHours: 13140, Version: 2, Summary: "Standard 18 months"},
 		{Key: "lite-server-18m", TermHours: 13140, Version: 3, Summary: "Lite 18 months"},
-		{Key: "lite-server-3y", TermHours: 26280, Version: 4, Summary: "Lite 3 years"},
 	}
 }
 

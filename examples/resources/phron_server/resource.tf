@@ -17,7 +17,7 @@ resource "phron_server" "web" {
 
   # The Server tier is Lite, Standard ("shared") or Dedicated. A Lite Server is the lower-priced one: it shares processor
   # time like a Standard Server, and its memory may be slower under pressure.
-  # It is sold only with a commitment of 18 or 36 months, paid up front and at no discount, which is bought with the Server
+  # It is sold only with a commitment of 18 months, paid up front and at no discount, which is bought with the Server
   # when it is created and cannot be added, changed or removed afterwards (a Server created without one never gets one).
   # Resizing a Lite Server to a size that adds vCPUs, memory or disk the Organization's commitments do not cover buys the
   # added units with a commitment of the same term; the plan shows the units and the amount, tax included.
