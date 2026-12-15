@@ -30,6 +30,8 @@ func commitmentFake() *fakeServerService {
 // committedModel is the model of a new Server of the tier with a commitment of that many months.
 func committedModel(tier string, months int64) *serverModel {
 	m := testServerModel()
+	// A set with no element type is never equal to another, which the comparison of two plans needs.
+	m.PrivateNetworkIDs = types.SetNull(types.StringType)
 	m.Tier = types.StringValue(tier)
 	m.Commitment = types.Int64Value(months)
 	if tier == "lite" {
