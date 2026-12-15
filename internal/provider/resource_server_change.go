@@ -35,6 +35,10 @@ type serverChange struct {
 	wantUplink string
 	// backups, when set, enrols the Server in scheduled disk backups (true) or unenrols it (false).
 	backups *bool
+	// growsLite is set when the resize adds vCPUs, memory or disk to a Lite Server: the added usage may need a
+	// commitment, bought with the resize for commitmentMonths months (0 when the configuration sets none).
+	growsLite        bool
+	commitmentMonths int64
 }
 
 // attachmentChange is one UpdatePrivateNetworkAttachment. The call replaces the network's allowed addresses whole, so it
@@ -82,9 +86,7 @@ func planServerChange(ctx context.Context, plan, prior *serverModel) (serverChan
 	c.wantPrefix = plan.OwnPrefix.ValueBool()
 	c.prefixChanged = !plan.OwnPrefix.IsUnknown() && !plan.OwnPrefix.IsNull() && c.wantPrefix != prior.OwnPrefix.ValueBool()
 	c.uplinkChanged = c.wantUplink != prior.Uplink.ValueString()
-	if target := plan.SeriesCode.ValueString(); target != "" && target != prior.SeriesCode.ValueString() {
-		c.series = target
-	}
+	c.series = seriesTarget(plan, prior)
 	// A series change carries the size, so a resize follows it only for the /64 or the uplink, which it does not take.
 	if c.prefixChanged || c.uplinkChanged || (c.series == "" && plan.sizeChangedFrom(prior)) {
 		c.resize = &phronv1.ResizeServerRequest{ServerId: prior.ID.ValueString(), Size: c.size}
@@ -98,6 +100,9 @@ func planServerChange(ctx context.Context, plan, prior *serverModel) (serverChan
 		// anything changes. false is sent only when the Server has a /64 to give up.
 		if c.prefixChanged || c.wantPrefix {
 			c.resize.OwnPrefix = &c.wantPrefix
+		}
+		if resizeGrowsLite(plan, prior) {
+			c.growsLite, c.commitmentMonths = true, plan.Commitment.ValueInt64()
 		}
 	}
 	if want := plan.ScheduledDiskBackups.ValueBool(); want != prior.ScheduledDiskBackups.ValueBool() {
@@ -251,14 +256,48 @@ func (r *serverResource) changeSeries(ctx context.Context, m *serverModel, c ser
 	return err
 }
 
-// resize sends c.resize and waits until the Server has taken it, warning when the 10gbps uplink is not set up yet.
+// resize sends c.resize and waits until the Server has taken it, warning when the 10gbps uplink is not set up yet. A
+// resize that adds Lite usage no commitment covers buys a commitment with it: the commitment is quoted, sent with the
+// resize, and the order that buys it is read until it is COMPLETED (the Server then takes its new size) or REFUSED
+// (nothing changes and nothing is charged).
 func (r *serverResource) resize(ctx context.Context, m *serverModel, c serverChange, diags *diag.Diagnostics) error {
-	res, err := r.clients.Server.ResizeServer(ctx, connect.NewRequest(c.resize))
+	id := m.ID.ValueString()
+	if c.growsLite {
+		choice, err := r.commitmentForResize(ctx, id, c, diags)
+		if err != nil {
+			return err
+		}
+		c.resize.Commitment = choice
+	}
+	var res *phronv1.ResizeServerResponse
+	send := func() error {
+		out, err := r.clients.Server.ResizeServer(ctx, connect.NewRequest(c.resize))
+		if err != nil {
+			return err
+		}
+		res = out.Msg
+		return nil
+	}
+	// With a commitment the request carries its key, so a repeat after an Unavailable answers the same order.
+	var err error
+	if c.resize.GetCommitment() != nil {
+		err = retryUnavailable(ctx, send)
+	} else {
+		err = send()
+	}
 	if err != nil {
 		return err
 	}
-	applyServer(ctx, m, res.Msg.GetServer(), false)
-	final, err := r.waitServer(ctx, m.ID.ValueString(), "the resize to finish", func(s *phronv1.Server) bool {
+	applyServer(ctx, m, res.GetServer(), false)
+	if c.resize.GetCommitment() != nil {
+		if res.GetCommitmentOrder() == nil {
+			return fmt.Errorf("the API answered the resize with no commitment order, so the purchase of the commitment is not confirmed: check the Server %s and its commitments before applying again", id)
+		}
+		if err := r.settleResizeOrder(ctx, id, res.GetCommitmentOrder()); err != nil {
+			return err
+		}
+	}
+	final, err := r.waitServer(ctx, id, "the resize to finish", func(s *phronv1.Server) bool {
 		if c.prefixChanged && (s.GetOwnPrefix() != c.wantPrefix || s.GetIpv6Prefix() == "") {
 			return false
 		}

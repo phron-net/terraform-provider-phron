@@ -347,7 +347,8 @@ func TestCommitmentsCover(t *testing.T) {
 }
 
 // planCommitmentChange refuses a commitment that differs between the configuration and an existing Server, unless the
-// Server is replaced anyway, and never asks for a replacement itself.
+// Server is replaced anyway, and never asks for a replacement itself. A Server created without a commitment (a Lite
+// Server too) is never given one: that is refused like any other change.
 func TestPlanCommitmentChange(t *testing.T) {
 	existing := func(tier string, commitment types.Int64) *serverModel {
 		m := committedModel(tier, 18)
@@ -390,7 +391,8 @@ func TestPlanCommitmentChange(t *testing.T) {
 		{"unknown until the apply", withCommitment(committed, types.Int64Unknown()), committed, 0, 0},
 		{"changed with a rename: the Server is replaced", withCommitment(renamed(committed), types.Int64Value(36)), committed, 0, 0},
 		{"added with a tier change: the Server is replaced", withCommitment(retiered(standard), types.Int64Value(18)), standard, 0, 0},
-		{"recorded on a Lite Server that has none", withCommitment(legacyLite, types.Int64Value(18)), legacyLite, 0, 1},
+		{"added to a Lite Server created without one", withCommitment(legacyLite, types.Int64Value(18)), legacyLite, 1, 0},
+		{"added to a Lite Server, with the Server replaced anyway", withCommitment(renamed(legacyLite), types.Int64Value(18)), legacyLite, 0, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var diags diag.Diagnostics

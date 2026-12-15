@@ -161,7 +161,18 @@ func (f *fakeServerService) ResizeServer(_ context.Context, req *connect.Request
 	if wants10G && f.resizeExhausted {
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("no 10 Gbps room in this Location"))
 	}
-	s.Size = req.Msg.GetSize()
+	order, err := f.commit.onResize(req.Msg, s)
+	if err != nil {
+		return nil, err
+	}
+	if order.GetState() == phronv1.CommitmentOrderState_COMMITMENT_ORDER_STATE_REFUSED {
+		// Refused at once: nothing is resized.
+		return connect.NewResponse(&phronv1.ResizeServerResponse{Server: s, CommitmentOrder: order}), nil
+	}
+	if order == nil {
+		// With a commitment the Server takes the size when the order is COMPLETED.
+		s.Size = req.Msg.GetSize()
+	}
 	f.resizes = append(f.resizes, req.Msg)
 	if u := req.Msg.GetUplink(); u != phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED && !(wants10G && f.uplinkNoRoom) {
 		s.Uplink = u
@@ -179,7 +190,7 @@ func (f *fakeServerService) ResizeServer(_ context.Context, req *connect.Request
 			s.Ipv6Prefix, s.SshAddress = "2001:db8:3::100/120", "2001:db8:3::102"
 		}
 	}
-	return connect.NewResponse(&phronv1.ResizeServerResponse{Server: s}), nil
+	return connect.NewResponse(&phronv1.ResizeServerResponse{Server: s, CommitmentOrder: order}), nil
 }
 
 // fakeOwnPrefixMinVCPUs is the series threshold of the fake API: ResizeServer

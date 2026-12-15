@@ -206,12 +206,12 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Optional:      true,
 				Computed:      true,
 				Default:       stringdefault.StaticString("shared"),
-				Description:   "\"shared\" (default), \"dedicated\" or \"lite\" vCPUs. \"lite\" vCPUs share processor time like \"shared\" ones at a lower price, and a Lite Server's memory may be slower under pressure on its host. A Lite Server is sold only with a commitment: set commitment. A Server keeps its tier: changing it replaces the Server.",
+				Description:   "The Server tier: \"shared\" (Standard, the default), \"dedicated\" (Dedicated) or \"lite\" (Lite). Lite vCPUs share processor time like Standard ones at a lower price, and a Lite Server's memory may be slower under pressure on its host. A Lite Server is sold only with a commitment: set commitment. Changing the Server tier replaces the Server.",
 				PlanModifiers: replace,
 			},
 			"vcpus": schema.Int64Attribute{
 				Required:    true,
-				Description: "Number of vCPUs. Changing the size resizes the Server in place (the disk can grow, never shrink).",
+				Description: "Number of vCPUs. Changing the size resizes the Server in place (the disk can grow, never shrink). On a Lite Server, a resize that adds vCPUs, memory or disk that the Organization's commitments do not cover buys them with the Server's commitment (see commitment); the plan shows the amount.",
 			},
 			"memory_gib": schema.Int64Attribute{
 				Required:    true,
@@ -229,7 +229,8 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					"It is set when the Server is created and not afterwards: the apply quotes the commitment, creates the Server and buys the commitment as one operation, and waits until both are done (or neither happens: when the purchase is refused, nothing is created and nothing is charged, and the apply fails with the reason). " +
 					"If the price or the terms changed after they were quoted, the apply fails and nothing is bought: run it again so the new terms are quoted. If the Organization's commitments already cover the Server, none is bought and the apply warns. " +
 					"Buying a commitment needs an API client whose Role manages billing, and an Organization with a billing account. " +
-					"A change of it on an existing Server (adding, changing or removing it) is refused when the plan is made, and never replaces the Server, because a commitment keeps running when its Server is deleted. The value is kept as configured: the API does not report it back.",
+					"A change of it on an existing Server (adding, changing or removing it) is refused when the plan is made, and never replaces the Server, because a commitment keeps running when its Server is deleted; a Server created without one cannot be given one later. The value is kept as configured: the API does not report it back. " +
+					"Resizing a Lite Server to a size that adds vCPUs, memory or disk the Organization's commitments do not cover buys the added units with a commitment of this term, paid up front when the resize is applied. The plan shows the units and the amount, tax included; the apply asks for the price again and buys at the price quoted then, so the amount can differ when the price changed after the plan. The resize and the purchase are one operation: when the purchase is refused (the price or the terms changed again while it was ordered, or the payment failed) the Server keeps its size, nothing is charged, and the apply fails with the reason. A resize that adds nothing uncovered, a shrink and a resize of a Standard or Dedicated Server buy nothing. A resize that needs a commitment and has none in the configuration is refused when the plan is made.",
 			},
 			"user_data": schema.StringAttribute{
 				Optional:  true,
@@ -335,10 +336,10 @@ func b2i(b bool) int {
 	return 0
 }
 
-// ModifyPlan refuses a change of the commitment of an existing Server, and marks
-// the address attributes unknown when own_prefix changes: the resize that buys
-// or gives up the /64 gives the Server a new address, so the state's values must
-// not be carried over by UseStateForUnknown.
+// ModifyPlan refuses a change of the commitment of an existing Server, shows what a resize of a Lite Server buys (and
+// refuses one that needs a commitment the configuration does not name), and marks the address attributes unknown when
+// own_prefix changes: the resize that buys or gives up the /64 gives the Server a new address, so the state's values
+// must not be carried over by UseStateForUnknown.
 func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
 		return
@@ -350,6 +351,9 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 		return
 	}
 	planCommitmentChange(&resp.Diagnostics, &plan, &prior)
+	if !resp.Diagnostics.HasError() {
+		r.planLiteResize(ctx, &resp.Diagnostics, &plan, &prior)
+	}
 	if resp.Diagnostics.HasError() || plan.OwnPrefix.IsUnknown() || plan.OwnPrefix.Equal(prior.OwnPrefix) {
 		return
 	}
