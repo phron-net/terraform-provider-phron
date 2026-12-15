@@ -3,7 +3,7 @@
 ## 0.34.0
 
 - The `phron_server_quote` data source has a new attribute `server_fee_hourly_price`: the Dedicated Server fee's part of `hourly_price`, an hourly fee per Dedicated Server of a series that has one, the same at every size ("0" for a Shared or Lite Server, and for a series without a fee). `hourly_price` includes it. A commitment does not cover the fee; the `commitment` description says so.
-- Requires `github.com/phron-net/api` v0.75.0.
+- Requires `github.com/phron-net/api` v0.76.0.
 
 ## 0.33.4
 
