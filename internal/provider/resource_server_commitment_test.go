@@ -46,8 +46,8 @@ func TestCommitmentTermHours(t *testing.T) {
 	if got := commitmentTermHours(18); got != 13140 {
 		t.Fatalf("18 months is %d hours, want 13140", got)
 	}
-	if got := commitmentTermHours(36); got != 26280 {
-		t.Fatalf("36 months is %d hours, want 26280", got)
+	if got := commitmentTermHours(24); got != 17520 {
+		t.Fatalf("24 months is %d hours, want 17520", got)
 	}
 }
 
@@ -63,8 +63,8 @@ func TestPickCommitmentOffer(t *testing.T) {
 		{phronv1.ServerTier_SERVER_TIER_LITE, 36, ""},
 		{phronv1.ServerTier_SERVER_TIER_SHARED, 18, "server-18m"},
 		{phronv1.ServerTier_SERVER_TIER_DEDICATED, 18, "server-18m"},
-		{phronv1.ServerTier_SERVER_TIER_SHARED, 36, ""},
-		{phronv1.ServerTier_SERVER_TIER_DEDICATED, 36, ""},
+		{phronv1.ServerTier_SERVER_TIER_SHARED, 24, ""},
+		{phronv1.ServerTier_SERVER_TIER_DEDICATED, 24, ""},
 	} {
 		got, err := pickCommitmentOffer(offers, c.tier, c.months)
 		if c.want == "" {
@@ -415,11 +415,11 @@ func TestPlanCommitmentChange(t *testing.T) {
 		{"unchanged, none", standard, standard, 0, 0},
 		{"added to a Standard Server", withCommitment(standard, types.Int64Value(18)), standard, 1, 0},
 		{"removed from a Standard Server", standard, committed, 1, 0},
-		{"changed on a Standard Server", withCommitment(committed, types.Int64Value(36)), committed, 1, 0},
-		{"changed on a Lite Server", withCommitment(lite, types.Int64Value(36)), lite, 1, 0},
+		{"changed on a Standard Server", withCommitment(committed, types.Int64Value(24)), committed, 1, 0},
+		{"changed on a Lite Server", withCommitment(lite, types.Int64Value(24)), lite, 1, 0},
 		{"removed from a Lite Server", withCommitment(lite, types.Int64Null()), lite, 1, 0},
 		{"unknown until the apply", withCommitment(committed, types.Int64Unknown()), committed, 0, 0},
-		{"changed with a rename: the Server is replaced", withCommitment(renamed(committed), types.Int64Value(36)), committed, 0, 0},
+		{"changed with a rename: the Server is replaced", withCommitment(renamed(committed), types.Int64Value(24)), committed, 0, 0},
 		{"added with a tier change: the Server is replaced", withCommitment(retiered(standard), types.Int64Value(18)), standard, 0, 0},
 		{"added to a Lite Server created without one", withCommitment(legacyLite, types.Int64Value(18)), legacyLite, 1, 0},
 		{"added to a Lite Server, with the Server replaced anyway", withCommitment(renamed(legacyLite), types.Int64Value(18)), legacyLite, 0, 0},
@@ -531,7 +531,7 @@ func validateServerConfig(t *testing.T, tier, commitment any) diag.Diagnostics {
 }
 
 // A Lite Server is sold on a commitment of 18 months only, and the configuration that says otherwise is refused when it is
-// validated, before any call to the API, with what to set. The other tiers take 18 or 36 months, as before.
+// validated, before any call to the API, with what to set. The other tiers take 18 or 24 months (36 months was retired on 2026-12-15).
 func TestValidateServerCommitmentByTier(t *testing.T) {
 	const (
 		needsOne = "A Lite Server is sold only with a commitment. Set commitment = 18 (months, paid up front); it is bought with the Server when the Server is created."
@@ -549,11 +549,11 @@ func TestValidateServerCommitmentByTier(t *testing.T) {
 		{"Lite, none", "lite", nil, "A Lite Server needs a commitment", needsOne},
 		{"Lite, not known yet", "lite", tftypes.UnknownValue, "", ""},
 		{"Standard, 18 months", "shared", 18, "", ""},
-		{"Standard, 36 months", "shared", 36, "", ""},
+		{"Standard, 24 months", "shared", 24, "", ""},
 		{"Standard, none", "shared", nil, "", ""},
 		{"Dedicated, 18 months", "dedicated", 18, "", ""},
-		{"Dedicated, 36 months", "dedicated", 36, "", ""},
-		{"no tier (Standard), 36 months", nil, 36, "", ""},
+		{"Dedicated, 24 months", "dedicated", 24, "", ""},
+		{"no tier (Standard), 24 months", nil, 24, "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			diags := validateServerConfig(t, c.tier, c.commitment)
@@ -598,7 +598,7 @@ func TestPlanApplyServerCommitment(t *testing.T) {
 			ExpectError: regexp.MustCompile(`Lite Server needs a commitment`),
 		},
 		resource.TestStep{
-			Config:      liteServerConfig(`  commitment = 36`),
+			Config:      liteServerConfig(`  commitment = 24`),
 			ExpectError: regexp.MustCompile(`Lite Server is sold on 18 months only`),
 		},
 		resource.TestStep{

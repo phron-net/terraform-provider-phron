@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.4
+
+- `commitment` takes 18 or 24 months (it took 18 or 36): Phron retired the 36-month commitment and sells a 24-month one at 10% off in every product from 2026-12-15T19:00Z. A configuration with `commitment = 36` now fails when it is validated; set `commitment = 24`. The `commitment` description and `docs/resources/server.md` say so. A Lite Server is still sold on 18 months only.
+- Requires `github.com/phron-net/api` v0.73.0 (unchanged).
+
 ## 0.33.3
 
 - A Server's `commitment` is read from the API: the term its create order was bought with (18 months for a Lite Server). `terraform import` of a Lite Server now sets `commitment = 18`, so the Server plans without a change and without a "commitment is set at creation only" error. A Server created before the API reported the term keeps the value in its state, and on import it has none.

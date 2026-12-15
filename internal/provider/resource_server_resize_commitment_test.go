@@ -461,7 +461,7 @@ func TestPlanApplyLiteResize(t *testing.T) {
 			),
 		},
 		resource.TestStep{
-			Config:      grownConfig(`  commitment = 36`),
+			Config:      grownConfig(`  commitment = 24`),
 			ExpectError: regexp.MustCompile(`Lite Server is sold on 18 months only`),
 		},
 		resource.TestStep{

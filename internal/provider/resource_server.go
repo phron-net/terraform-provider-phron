@@ -223,8 +223,8 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			},
 			"commitment": schema.Int64Attribute{
 				Optional:   true,
-				Validators: []validator.Int64{int64validator.OneOf(18, 36)},
-				Description: "Buy a commitment with the Server: its term in months, 18 or 36 for a Standard or Dedicated Server, and 18 only for a Lite Server. A commitment is paid up front for the whole term, and what it covers of the Server's vCPUs, memory and disk is not billed by the hour in that term; nothing renews, and at the term's end the Server keeps running and is billed by the hour. " +
+				Validators: []validator.Int64{int64validator.OneOf(18, 24)},
+				Description: "Buy a commitment with the Server: its term in months, 18 or 24 for a Standard or Dedicated Server, and 18 only for a Lite Server. A commitment is paid up front for the whole term, and what it covers of the Server's vCPUs, memory and disk is not billed by the hour in that term; nothing renews, and at the term's end the Server keeps running and is billed by the hour. " +
 					"A Lite Server (tier = \"lite\") is sold only with one, at no discount, so it needs this attribute; the other tiers' offers carry the discount they state. " +
 					"It is set when the Server is created and not afterwards: the apply quotes the commitment, creates the Server and buys the commitment as one operation, and waits until both are done (or neither happens: when the purchase is refused, nothing is created and nothing is charged, and the apply fails with the reason). " +
 					"If the price or the terms changed after they were quoted, the apply fails and nothing is bought: run it again so the new terms are quoted. If the Organization's commitments already cover the Server, none is bought and the apply warns. " +

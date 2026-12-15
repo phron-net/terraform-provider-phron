@@ -21,7 +21,7 @@ func TestApplyServerCommitmentTerm(t *testing.T) {
 		want     types.Int64
 	}{
 		{"an import takes the reported term", term(18), types.Int64Null(), types.Int64Value(18)},
-		{"a configured term is confirmed", term(36), types.Int64Value(36), types.Int64Value(36)},
+		{"a configured term is confirmed", term(24), types.Int64Value(24), types.Int64Value(24)},
 		{"an unreported term keeps the configured value", nil, types.Int64Value(18), types.Int64Value(18)},
 		{"an unreported term with none configured stays none", nil, types.Int64Null(), types.Int64Null()},
 	} {
