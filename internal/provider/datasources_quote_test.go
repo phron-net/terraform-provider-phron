@@ -17,7 +17,7 @@ import (
 // QuoteServer prices the size on the uplink asked for: 1 Gbps has no fee, and
 // the 10 Gbps fee is part of the hourly price.
 func (f *fakeServerService) QuoteServer(_ context.Context, req *connect.Request[phronv1.QuoteServerRequest]) (*connect.Response[phronv1.QuoteServerResponse], error) {
-	price := &phronv1.ServerSizePrice{HourlyPrice: "0.0200", UplinkHourlyPrice: "0"}
+	price := &phronv1.ServerSizePrice{HourlyPrice: "0.0200", UplinkHourlyPrice: "0", ServerFeeHourlyPrice: "0.0052"}
 	if req.Msg.GetUplink() == phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED {
 		price.HourlyPrice, price.UplinkHourlyPrice = "0.0250", "0.0050"
 	}
@@ -59,5 +59,13 @@ func TestServerQuoteUplinkAnswers(t *testing.T) {
 	}
 	if fee.ValueString() != "0.0050" || !available.ValueBool() {
 		t.Fatalf("uplink_hourly_price = %q, uplink_10g_available = %v; want 0.0050 and true", fee.ValueString(), available.ValueBool())
+	}
+
+	var serverFee types.String
+	if diags := resp.State.GetAttribute(ctx, path.Root("server_fee_hourly_price"), &serverFee); diags.HasError() {
+		t.Fatalf("server_fee_hourly_price: %v", diags)
+	}
+	if serverFee.ValueString() != "0.0052" {
+		t.Fatalf("server_fee_hourly_price = %q; want 0.0052", serverFee.ValueString())
 	}
 }

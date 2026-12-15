@@ -193,6 +193,7 @@ type serverQuoteModel struct {
 	OwnPrefix                      types.Bool   `tfsdk:"own_prefix"`
 	OwnPrefixEligible              types.Bool   `tfsdk:"own_prefix_eligible"`
 	OwnPrefixHourlyPrice           types.String `tfsdk:"own_prefix_hourly_price"`
+	ServerFeeHourlyPrice           types.String `tfsdk:"server_fee_hourly_price"`
 	Uplink                         types.String `tfsdk:"uplink"`
 	UplinkHourlyPrice              types.String `tfsdk:"uplink_hourly_price"`
 	Uplink10GAvailable             types.Bool   `tfsdk:"uplink_10g_available"`
@@ -224,6 +225,7 @@ func (d *serverQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 			"own_prefix":                         schema.BoolAttribute{Optional: true, Description: "Quote the Server with its own IPv6 /64 bought (the own_prefix argument of phron_server): hourly_price then includes own_prefix_hourly_price. A size or series that does not offer one is answered in problems."},
 			"own_prefix_eligible":                schema.BoolAttribute{Computed: true, Description: "Whether this size may buy its own /64 in the series asked for, whatever own_prefix says."},
 			"own_prefix_hourly_price":            schema.StringAttribute{Computed: true, Description: "The own /64's part of hourly_price in the currency attribute; \"0\" for a quote without one."},
+			"server_fee_hourly_price":            schema.StringAttribute{Computed: true, Description: "The Dedicated Server fee's part of hourly_price in the currency attribute: an hourly fee per Dedicated Server of a series that has one, the same at every size, which a commitment does not cover; \"0\" for a Shared or Lite Server."},
 			"available":                          schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size can be created now in the Location."},
 			"unavailable_reason":                 schema.StringAttribute{Computed: true, Description: "Why not, when available is false."},
 			"uplink": schema.StringAttribute{
@@ -284,6 +286,7 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 	m.ScheduledDiskBackupHourlyPrice = types.StringValue(out.GetPrice().GetScheduledDiskBackupHourlyPrice())
 	m.OwnPrefixEligible = types.BoolValue(out.GetOwnPrefixEligible())
 	m.OwnPrefixHourlyPrice = types.StringValue(out.GetPrice().GetOwnPrefixHourlyPrice())
+	m.ServerFeeHourlyPrice = types.StringValue(out.GetPrice().GetServerFeeHourlyPrice())
 	m.UplinkHourlyPrice = types.StringValue(out.GetPrice().GetUplinkHourlyPrice())
 	m.Uplink10GAvailable = types.BoolValue(out.GetUplink_10GAvailable())
 	m.Available = types.BoolValue(out.GetAvailable())

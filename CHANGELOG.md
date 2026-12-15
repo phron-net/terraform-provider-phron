@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.0
+
+- The `phron_server_quote` data source has a new attribute `server_fee_hourly_price`: the Dedicated Server fee's part of `hourly_price`, an hourly fee per Dedicated Server of a series that has one, the same at every size ("0" for a Shared or Lite Server, and for a series without a fee). `hourly_price` includes it. A commitment does not cover the fee; the `commitment` description says so.
+- Requires `github.com/phron-net/api` v0.75.0.
+
 ## 0.33.4
 
 - `commitment` takes 18 or 24 months (it took 18 or 36): Phron retired the 36-month commitment and sells a 24-month one at 10% off in every product from 2026-12-15T19:00Z. A configuration with `commitment = 36` now fails when it is validated; set `commitment = 24`. The `commitment` description and `docs/resources/server.md` say so. A Lite Server is still sold on 18 months only.

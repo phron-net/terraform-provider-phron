@@ -51,6 +51,7 @@ data "phron_server_quote" "web" {
 - `own_prefix_hourly_price` (String) The own /64's part of hourly_price in the currency attribute; "0" for a quote without one.
 - `problems` (List of String) Size rules the size breaks, as "field: reason".
 - `scheduled_disk_backup_hourly_price` (String) The hourly price of scheduled disk backups in the currency attribute.
+- `server_fee_hourly_price` (String) The Dedicated Server fee's part of hourly_price in the currency attribute: an hourly fee per Dedicated Server of a series that has one, the same at every size, which a commitment does not cover; "0" for a Shared or Lite Server.
 - `unavailable_reason` (String) Why not, when available is false.
 - `uplink_10g_available` (Boolean) Whether a Server of this size could be created now on the 10gbps uplink in the Location asked for, whatever uplink says; false when no location is given.
 - `uplink_hourly_price` (String) The uplink tier's part of hourly_price in the currency attribute: the 10gbps fee, which comes from the price list; "0" on 1gbps. 10gbps includes 4 TB of outbound traffic a month, 1gbps 1 TB.
