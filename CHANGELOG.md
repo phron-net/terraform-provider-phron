@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.0
+
+- `phron_server` takes `commitment` (18 or 36): the term in months of a commitment that is bought with the Server when it is created, paid up front. A Lite Server (`tier = "lite"`) is sold only with one, at no discount, so a configuration with `tier = "lite"` and no `commitment` now fails when it is validated, and says to set `commitment = 18` or `commitment = 36`. The apply quotes the commitment, creates the Server and buys the commitment as one operation, and waits up to 15 minutes until the operation is final. When the purchase is refused nothing is created or charged, the apply fails with the reason, and no Server is left in the state; when the price or the terms changed after they were quoted, the error says to apply again so the new terms are quoted. When the Organization's commitments already cover the Server, none is bought and the apply warns. An order that is still pending when the wait ends fails the apply and names the order and the Server: the Server is recorded in the state as tainted, so run `terraform untaint` on it once it runs and its commitment is held, or the next apply replaces it. Buying a commitment needs an API client whose Role manages billing; without that the apply fails before creating anything.
+- A commitment is set at creation only. Adding, changing or removing it on a Server that exists fails when the plan is made and never replaces the Server, because a commitment keeps running when its Server is deleted; a change that replaces the Server for another reason (a new `tier`, for one) buys the commitment with the new Server. The value is kept in the state as configured: the API does not report it back. A Lite Server that exists with no commitment in its state (one imported, or created before a Lite Server needed one) may be given the term it was bought with: the value is only recorded and nothing is bought.
+- Requires `github.com/phron-net/api` v0.70.0.
+
 ## 0.31.0
 
 - `phron_server` and the `phron_server_quote` data source take `tier = "lite"`, the third vCPU kind. Lite vCPUs share processor time like `shared` ones at a lower price, and a Lite Server's memory may be slower under pressure on its host. As with the other tiers, a Server keeps its tier: changing it replaces the Server.

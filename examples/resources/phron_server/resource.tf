@@ -15,7 +15,11 @@ resource "phron_server" "web" {
   # uplink = "10gbps" # a 10 Gbps uplink for a fee on top of the price; with no 10 Gbit room the Server runs on 1gbps and the apply warns
   # scheduled_disk_backups = true # a daily disk backup of the disk, billed hourly while enrolled
 
-  # tier = "lite" # the lower-priced tier: shares processor time like "shared", and its memory may be slower under pressure
+  # A Lite Server is the lower-priced tier: it shares processor time like "shared", and its memory may be slower under pressure.
+  # It is sold only with a commitment of 18 or 36 months, paid up front and at no discount, which is bought with the Server
+  # when it is created and cannot be added, changed or removed afterwards.
+  # tier       = "lite"
+  # commitment = 18
 
   user_data = <<-EOT
     #cloud-config

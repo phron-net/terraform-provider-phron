@@ -2,11 +2,13 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -60,6 +62,7 @@ type serverModel struct {
 	VCPUs                   types.Int64  `tfsdk:"vcpus"`
 	MemoryGiB               types.Int64  `tfsdk:"memory_gib"`
 	DiskGiB                 types.Int64  `tfsdk:"disk_gib"`
+	Commitment              types.Int64  `tfsdk:"commitment"`
 	UserData                types.String `tfsdk:"user_data"`
 	RestoreFromDiskBackupID types.String `tfsdk:"restore_from_disk_backup_id"`
 	State                   types.String `tfsdk:"state"`
@@ -203,7 +206,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Optional:      true,
 				Computed:      true,
 				Default:       stringdefault.StaticString("shared"),
-				Description:   "\"shared\" (default), \"dedicated\" or \"lite\" vCPUs. \"lite\" vCPUs share processor time like \"shared\" ones at a lower price, and a Lite Server's memory may be slower under pressure on its host. A Server keeps its tier: changing it replaces the Server.",
+				Description:   "\"shared\" (default), \"dedicated\" or \"lite\" vCPUs. \"lite\" vCPUs share processor time like \"shared\" ones at a lower price, and a Lite Server's memory may be slower under pressure on its host. A Lite Server is sold only with a commitment: set commitment. A Server keeps its tier: changing it replaces the Server.",
 				PlanModifiers: replace,
 			},
 			"vcpus": schema.Int64Attribute{
@@ -217,6 +220,16 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"disk_gib": schema.Int64Attribute{
 				Required:    true,
 				Description: "Disk in GiB.",
+			},
+			"commitment": schema.Int64Attribute{
+				Optional:   true,
+				Validators: []validator.Int64{int64validator.OneOf(18, 36)},
+				Description: "Buy a commitment with the Server: its term in months, 18 or 36. A commitment is paid up front for the whole term, and what it covers of the Server's vCPUs, memory and disk is not billed by the hour in that term; nothing renews, and at the term's end the Server keeps running and is billed by the hour. " +
+					"A Lite Server (tier = \"lite\") is sold only with one, at no discount, so it needs this attribute; the other tiers' offers carry the discount they state. " +
+					"It is set when the Server is created and not afterwards: the apply quotes the commitment, creates the Server and buys the commitment as one operation, and waits until both are done (or neither happens: when the purchase is refused, nothing is created and nothing is charged, and the apply fails with the reason). " +
+					"If the price or the terms changed after they were quoted, the apply fails and nothing is bought: run it again so the new terms are quoted. If the Organization's commitments already cover the Server, none is bought and the apply warns. " +
+					"Buying a commitment needs an API client whose Role manages billing, and an Organization with a billing account. " +
+					"A change of it on an existing Server (adding, changing or removing it) is refused when the plan is made, and never replaces the Server, because a commitment keeps running when its Server is deleted. The value is kept as configured: the API does not report it back.",
 			},
 			"user_data": schema.StringAttribute{
 				Optional:  true,
@@ -257,6 +270,10 @@ func (r *serverResource) ValidateConfig(ctx context.Context, req resource.Valida
 	resp.Diagnostics.Append(req.Config.Get(ctx, &m)...)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+	if m.Commitment.IsNull() && strings.EqualFold(m.Tier.ValueString(), "lite") {
+		resp.Diagnostics.AddAttributeError(path.Root("commitment"), "A Lite Server needs a commitment",
+			"A Lite Server is sold only with a commitment. Set commitment = 18 or commitment = 36 (months, paid up front); it is bought with the Server when the Server is created.")
 	}
 	if m.OperatingSystemID.IsUnknown() || m.CustomOSID.IsUnknown() || m.InstallMediaIDs.IsUnknown() {
 		return
@@ -318,9 +335,10 @@ func b2i(b bool) int {
 	return 0
 }
 
-// ModifyPlan marks the address attributes unknown when own_prefix changes: the
-// resize that buys or gives up the /64 gives the Server a new address, so the
-// state's values must not be carried over by UseStateForUnknown.
+// ModifyPlan refuses a change of the commitment of an existing Server, and marks
+// the address attributes unknown when own_prefix changes: the resize that buys
+// or gives up the /64 gives the Server a new address, so the state's values must
+// not be carried over by UseStateForUnknown.
 func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
 		return
@@ -328,6 +346,10 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	var plan, prior serverModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	planCommitmentChange(&resp.Diagnostics, &plan, &prior)
 	if resp.Diagnostics.HasError() || plan.OwnPrefix.IsUnknown() || plan.OwnPrefix.Equal(prior.OwnPrefix) {
 		return
 	}
@@ -447,7 +469,10 @@ func serverReady(s *phronv1.Server) bool {
 
 // doCreate creates the Server and waits until it runs. The model gets its id
 // as soon as the API accepted the request, so a failed wait still leaves the
-// Server in state (tainted) and the next apply replaces it.
+// Server in state (tainted) and the next apply replaces it. With a commitment the
+// create is one operation with its purchase: a refused one leaves no Server in the
+// model, and an order that is not final after commitmentTimeout leaves the Server
+// recorded like any Server that does not finish building.
 func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *diag.Diagnostics) error {
 	size, err := m.size()
 	if err != nil {
@@ -481,6 +506,13 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 	if err != nil {
 		return err
 	}
+	var choice *phronv1.ServerCommitmentChoice
+	boughtWithCommitment := !m.Commitment.IsNull() && !m.Commitment.IsUnknown()
+	if boughtWithCommitment {
+		if choice, err = r.quoteCommitment(ctx, m, size); err != nil {
+			return err
+		}
+	}
 	req := &phronv1.CreateServerRequest{
 		Name:                    m.Name.ValueString(),
 		OperatingSystemId:       m.OperatingSystemID.ValueString(),
@@ -498,24 +530,38 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 		Uplink:                  uplink,
 		InstallMediaIds:         media,
 		Firmware:                firmwareToProto(m.Firmware.ValueString()),
+		Commitment:              choice,
 	}
 	if !m.TPM.IsNull() && !m.TPM.IsUnknown() {
 		tpm := m.TPM.ValueBool()
 		req.Tpm = &tpm
 	}
 	var created *phronv1.Server
+	var order *phronv1.CommitmentOrder
 	err = retryUnavailable(ctx, func() error {
 		res, err := r.clients.Server.CreateServer(ctx, connect.NewRequest(req))
 		if err != nil {
 			return err
 		}
-		created = res.Msg.GetServer()
+		created, order = res.Msg.GetServer(), res.Msg.GetCommitmentOrder()
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	applyServer(ctx, m, created, false)
+	if created != nil {
+		applyServer(ctx, m, created, false)
+	}
+	if order != nil {
+		if created, err = r.settleCommitmentOrder(ctx, m, created, order); err != nil {
+			return err
+		}
+	} else if created == nil {
+		return errors.New("the API answered the create with no Server")
+	}
+	if boughtWithCommitment && choice == nil {
+		diags.AddWarning("No new commitment was bought", fmt.Sprintf("The commitments the Organization holds already cover this Server, so the commitment of %d months was not bought.", m.Commitment.ValueInt64()))
+	}
 
 	final, err := r.waitServer(ctx, created.GetId(), "the server to be running", serverReady)
 	if final != nil {

@@ -42,6 +42,8 @@ type fakeServerService struct {
 	// allowedCalls are the UpdatePrivateNetworkAttachment requests, in order.
 	allowedCalls []*phronv1.UpdatePrivateNetworkAttachmentRequest
 	bmcPasswords int
+	// commit is what the fake answers about commitments (fakes_commitment_test.go).
+	commit fakeCommitments
 }
 
 // createdUplink is the tier a fake create answers: with no 10 Gbit room the Server is created on 1 Gbps.
@@ -66,7 +68,10 @@ func (f *fakeServerService) CreateServer(_ context.Context, req *connect.Request
 	m := req.Msg
 	f.lastCreate = m
 	if id, ok := f.byRequest[m.GetRequestId()]; ok {
-		return connect.NewResponse(&phronv1.CreateServerResponse{Server: f.servers[id]}), nil
+		return connect.NewResponse(&phronv1.CreateServerResponse{Server: f.servers[id], CommitmentOrder: f.commit.byKey[m.GetRequestId()]}), nil
+	}
+	if res, err := f.commit.beforeCreate(m); res != nil || err != nil {
+		return res, err
 	}
 	f.creates++
 	s := &phronv1.Server{
@@ -92,7 +97,7 @@ func (f *fakeServerService) CreateServer(_ context.Context, req *connect.Request
 	}
 	f.servers[s.Id] = s
 	f.byRequest[m.GetRequestId()] = s.Id
-	return connect.NewResponse(&phronv1.CreateServerResponse{Server: s}), nil
+	return connect.NewResponse(&phronv1.CreateServerResponse{Server: s, CommitmentOrder: f.commit.orderFor(m, s)}), nil
 }
 
 func (f *fakeServerService) GetServer(_ context.Context, req *connect.Request[phronv1.GetServerRequest]) (*connect.Response[phronv1.GetServerResponse], error) {
