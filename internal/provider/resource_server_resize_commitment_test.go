@@ -261,7 +261,7 @@ func TestLiteResizeCallerMayNotBuy(t *testing.T) {
 	r, fake, m := liteFixture(t, 18)
 	fake.commit.cannotBuy = true
 	err := r.doUpdate(context.Background(), grown(m), m, &diag.Diagnostics{})
-	if err == nil || err.Error() != errCannotBuyCommitment.Error() || !strings.Contains(err.Error(), "Your role does not allow buying a commitment") {
+	if err == nil || err.Error() != errCannotBuyCommitment.Error() || !strings.Contains(err.Error(), "Your role does not allow buying a commitment. Ask an Admin of your Organization.") {
 		t.Fatalf("want the role error, got %v", err)
 	}
 	if len(fake.resizes) != 0 {
@@ -367,7 +367,7 @@ func TestPlanLiteResize(t *testing.T) {
 			plan: func(m *serverModel) *serverModel { m.Commitment = types.Int64Unknown(); return m }},
 		{name: "the role may not buy", months: 18, warned: 1, summary: "The resize cannot buy its commitment", quotes: 1,
 			setup: func(c *fakeCommitments) { c.cannotBuy = true },
-			want:  []string{"Your role does not allow buying a commitment", "buys a commitment of 18 months"}},
+			want:  []string{"Your role does not allow buying a commitment. Ask an Admin of your Organization.", "buys a commitment of 18 months"}},
 		{name: "the term is not on sale", months: 36, warned: 1, summary: "The resize cannot buy its commitment", quotes: 1,
 			setup: func(c *fakeCommitments) { c.offers = c.offers[:2] },
 			want:  []string{"no commitment of 36 months is on sale for this size yet", "the apply would fail"}},

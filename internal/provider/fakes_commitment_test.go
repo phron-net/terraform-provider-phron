@@ -16,10 +16,12 @@ import (
 // fakeCommitments is what the fake API answers about commitments. The fake Server service holds one, under its mutex.
 type fakeCommitments struct {
 	// offers are the offers on sale. cannotBuy answers may_purchase false, and covered says the Organization's
-	// commitments already cover everything (nothing is uncovered, and there is no preview).
+	// commitments already cover everything (nothing is uncovered, and there is no preview). noWallet answers a quote as
+	// the API does when no Wallet pays for the Workspace yet: with nothing at all, may_purchase false included.
 	offers    []*phronv1.ServerCommitmentOffer
 	cannotBuy bool
 	covered   bool
+	noWallet  bool
 	// total is the preview's total, in minor units. priceMovesAfterPreview raises it by a cent once a preview was quoted, so
 	// the terms a create carries are no longer the current ones.
 	total                  int64
@@ -122,6 +124,9 @@ func (f *fakeServerService) QuoteServerCommitment(_ context.Context, req *connec
 	f.commit.quotes = append(f.commit.quotes, m)
 	if !m.GetOrderedSale() {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errFake)
+	}
+	if f.commit.noWallet {
+		return connect.NewResponse(&phronv1.QuoteServerCommitmentResponse{}), nil
 	}
 	// A resize (server_id set) is quoted for what it adds to the Server; the Server's Location and Workspace are its own.
 	size, coverage := m.GetSize(), fakeCoverage(m.GetSize(), f.commit.covered)

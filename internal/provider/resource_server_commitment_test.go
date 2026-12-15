@@ -304,11 +304,41 @@ func TestServerCreateCommitmentCallerMayNotBuy(t *testing.T) {
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
 	m := committedModel("lite", 18)
 	err := r.doCreate(context.Background(), m, &diag.Diagnostics{})
-	if err == nil || !strings.Contains(err.Error(), "Your role does not allow buying a commitment") {
+	if err == nil || err.Error() != errCannotBuyCommitment.Error() {
 		t.Fatalf("want the role error, got %v", err)
 	}
 	if fake.creates != 0 || !m.ID.IsUnknown() {
 		t.Fatalf("a create went on without the right to buy: %d created", fake.creates)
+	}
+}
+
+// The sentence for a caller whose Role may not buy is the console's: it names no Role and says nothing of billing, and
+// it tells the caller what to do.
+func TestCannotBuyCommitmentWording(t *testing.T) {
+	const want = "Your role does not allow buying a commitment. Ask an Admin of your Organization."
+	if got := errCannotBuyCommitment.Error(); got != want {
+		t.Fatalf("the refusal reads %q, want %q", got, want)
+	}
+	if strings.Contains(strings.ToLower(errCannotBuyCommitment.Error()), "billing") {
+		t.Fatalf("the refusal talks of billing: %q", errCannotBuyCommitment.Error())
+	}
+}
+
+// An Organization no Wallet pays for yet is told so, not that its caller's Role may not buy: the Role is not the cause.
+func TestServerCreateCommitmentNoBillingAccount(t *testing.T) {
+	fake := commitmentFake()
+	fake.commit.noWallet = true
+	r := &serverResource{clients: newTestClients(t, fake, nil)}
+	m := committedModel("lite", 18)
+	err := r.doCreate(context.Background(), m, &diag.Diagnostics{})
+	if err == nil || err.Error() != "This Organization has no billing account yet." {
+		t.Fatalf("want the billing account error, got %v", err)
+	}
+	if strings.Contains(err.Error(), "role") {
+		t.Fatalf("the billing account error names a Role: %v", err)
+	}
+	if fake.creates != 0 || !m.ID.IsUnknown() {
+		t.Fatalf("a create went on with no billing account: %d created", fake.creates)
 	}
 }
 

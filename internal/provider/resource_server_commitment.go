@@ -67,7 +67,13 @@ func commitmentsCover(coverage []*phronv1.ServerCommitmentCoverage) bool {
 	return len(coverage) > 0 && len(uncoveredResources(coverage)) == 0
 }
 
-var errCannotBuyCommitment = errors.New("Your role does not allow buying a commitment. Buying one needs an API client whose Role manages billing, in an Organization that has a billing account.")
+// errCannotBuyCommitment is the API's own words for a caller whose Role does not allow buying a commitment, as the console
+// shows them. It names no Role: the caller is told to ask an Admin of its Organization.
+var errCannotBuyCommitment = errors.New("Your role does not allow buying a commitment. Ask an Admin of your Organization.")
+
+// errNoBillingAccount is the API's words for an Organization that no Wallet pays for yet: nothing can be bought for it,
+// whatever the caller's Role allows.
+var errNoBillingAccount = errors.New("This Organization has no billing account yet.")
 
 func (r *serverResource) quoteCommitmentCall(ctx context.Context, req *phronv1.QuoteServerCommitmentRequest) (*phronv1.QuoteServerCommitmentResponse, error) {
 	var out *phronv1.QuoteServerCommitmentResponse
@@ -91,6 +97,9 @@ type commitmentQuote struct {
 	// uncovered are the resources with something no commitment covers.
 	uncovered   []*phronv1.ServerCommitmentCoverage
 	mayPurchase bool
+	// noBillingAccount is true when the quote of a new Server has no coverage at all: the API answers so when no Wallet pays
+	// for the Workspace yet, and then also says the caller may not buy, which is not about its Role.
+	noBillingAccount bool
 	// offer is the offer of the term, or offerErr says none is on sale. Both are unset when the caller may not buy or
 	// months is 0.
 	offer    *phronv1.ServerCommitmentOffer
@@ -108,6 +117,7 @@ func (r *serverResource) quoteCommitmentTerm(ctx context.Context, req *phronv1.Q
 		return nil, err
 	}
 	q := &commitmentQuote{uncovered: uncoveredResources(res.GetCoverage()), mayPurchase: res.GetMayPurchase()}
+	q.noBillingAccount = !emptyIsCovered && len(res.GetCoverage()) == 0
 	q.nothingToBuy = commitmentsCover(res.GetCoverage()) || (emptyIsCovered && len(res.GetCoverage()) == 0)
 	if q.nothingToBuy || !q.mayPurchase || months <= 0 {
 		return q, nil
@@ -150,6 +160,8 @@ func (r *serverResource) quoteCommitment(ctx context.Context, m *serverModel, si
 	switch {
 	case q.nothingToBuy:
 		return nil, nil
+	case q.noBillingAccount:
+		return nil, errNoBillingAccount
 	case !q.mayPurchase:
 		return nil, errCannotBuyCommitment
 	case q.offerErr != nil:
