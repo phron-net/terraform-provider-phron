@@ -13,7 +13,7 @@ What one Workspace cost, per UTC day and per Service, from `from_date` to `to_da
 ## Example Usage
 
 ```terraform
-# One Workspace's cost per day and per Service from the 1st to the 30th of November 2026. A line with
+# What one Workspace cost per day and per Service from the 1st to the 30th of November 2026. A line with
 # provisional = true is usage not yet final: it can still change.
 data "phron_workspace_cost" "entity_a" {
   workspace_id = "<workspace id>"

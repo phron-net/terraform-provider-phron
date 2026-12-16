@@ -234,8 +234,9 @@ func TestPlanApplyWorkspaceSuspendedOutsideTerraform(t *testing.T) {
 	unitTest(t, testAPI{Workspace: fake},
 		resource.TestStep{Config: workspaceConfig(`  name = "eu"`)},
 		resource.TestStep{
-			PreConfig:    suspendEu,
-			RefreshState: true,
+			PreConfig:          suspendEu,
+			RefreshState:       true,
+			ExpectNonEmptyPlan: true, // the refresh read the suspension: the plan changes it back to false
 			Check: resource.ComposeAggregateTestCheckFunc(
 				resource.TestCheckResourceAttr(workspaceAddr, "suspended", "true"),
 				resource.TestCheckResourceAttr(workspaceAddr, "state", "suspended"),
