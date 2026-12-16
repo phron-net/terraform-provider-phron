@@ -3,12 +3,12 @@
 page_title: "phron_ssh_key Resource - phron"
 subcategory: ""
 description: |-
-  A saved SSH public key of the Organization, which Servers install at first boot. Servers already created with a key keep it when the key is deleted.
+  A saved SSH public key of a Workspace, which Servers of that Workspace install at first boot. Servers already created with a key keep it when the key is deleted.
 ---
 
 # phron_ssh_key (Resource)
 
-A saved SSH public key of the Organization, which Servers install at first boot. Servers already created with a key keep it when the key is deleted.
+A saved SSH public key of a Workspace, which Servers of that Workspace install at first boot. Servers already created with a key keep it when the key is deleted.
 
 ## Example Usage
 
@@ -26,6 +26,10 @@ resource "phron_ssh_key" "admin" {
 
 - `name` (String) A name for the key. Changing it replaces the key.
 - `public_key` (String) The OpenSSH public key. Changing it replaces the key.
+
+### Optional
+
+- `workspace_id` (String) The Workspace the key is saved in, for good. Leave it out for the Organization's default Workspace (an empty value is refused). Changing it replaces the resource.
 
 ### Read-Only
 

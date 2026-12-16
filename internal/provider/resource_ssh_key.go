@@ -4,11 +4,13 @@ import (
 	"context"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
@@ -31,6 +33,7 @@ type sshKeyModel struct {
 	ID          types.String `tfsdk:"id"`
 	Name        types.String `tfsdk:"name"`
 	PublicKey   types.String `tfsdk:"public_key"`
+	WorkspaceID types.String `tfsdk:"workspace_id"`
 	Fingerprint types.String `tfsdk:"fingerprint"`
 }
 
@@ -41,7 +44,7 @@ func (r *sshKeyResource) Metadata(_ context.Context, req resource.MetadataReques
 func (r *sshKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "A saved SSH public key of the Organization, which Servers install at first boot. Servers already created with a key keep it when the key is deleted.",
+		Description: "A saved SSH public key of a Workspace, which Servers of that Workspace install at first boot. Servers already created with a key keep it when the key is deleted.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -58,6 +61,16 @@ func (r *sshKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Description:   "The OpenSSH public key. Changing it replaces the key.",
 				PlanModifiers: []planmodifier.String{replaceUnlessSameKey()},
 			},
+			"workspace_id": schema.StringAttribute{
+				Optional:    true,
+				Computed:    true,
+				Description: "The Workspace the key is saved in, for good. Leave it out for the Organization's default Workspace (an empty value is refused). Changing it replaces the resource.",
+				Validators:  []validator.String{stringvalidator.LengthAtLeast(1)},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+					stringplanmodifier.RequiresReplace(),
+				},
+			},
 			"fingerprint": schema.StringAttribute{
 				Computed:      true,
 				Description:   "The key's fingerprint.",
@@ -73,8 +86,9 @@ func (r *sshKeyResource) Configure(_ context.Context, req resource.ConfigureRequ
 
 func (r *sshKeyResource) doCreate(ctx context.Context, m *sshKeyModel) error {
 	res, err := r.clients.Server.CreateSshKey(ctx, connect.NewRequest(&phronv1.CreateSshKeyRequest{
-		Name:      m.Name.ValueString(),
-		PublicKey: m.PublicKey.ValueString(),
+		Name:        m.Name.ValueString(),
+		PublicKey:   m.PublicKey.ValueString(),
+		WorkspaceId: m.WorkspaceID.ValueString(),
 	}))
 	if err != nil {
 		return err
@@ -82,6 +96,7 @@ func (r *sshKeyResource) doCreate(ctx context.Context, m *sshKeyModel) error {
 	k := res.Msg.GetSshKey()
 	m.ID = types.StringValue(k.GetId())
 	m.Fingerprint = types.StringValue(k.GetFingerprint())
+	m.WorkspaceID = types.StringValue(k.GetWorkspaceId())
 	return nil
 }
 
@@ -108,6 +123,7 @@ func (r *sshKeyResource) doRead(ctx context.Context, m *sshKeyModel) (gone bool,
 		if k.GetId() == m.ID.ValueString() {
 			m.Name = types.StringValue(k.GetName())
 			m.Fingerprint = types.StringValue(k.GetFingerprint())
+			m.WorkspaceID = types.StringValue(k.GetWorkspaceId())
 			// The API may normalise the key text; keep the configured text
 			// unless nothing is known yet (import).
 			if m.PublicKey.IsNull() || m.PublicKey.IsUnknown() {

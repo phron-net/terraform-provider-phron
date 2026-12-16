@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.37.0
+
+- `phron_ssh_key` takes `workspace_id`: the key is saved in that Workspace (leave it out for the Organization's default Workspace; changing it replaces the key). A Server takes the keys of its own Workspace, and the same key may be saved in each Workspace. A key of another Workspace fails as "No such SSH key.", also in a Server's `ssh_key_ids`. Keys saved before Workspaces belong to the Organization's default Workspace, which is what `terraform import` reads.
+- Requires `github.com/phron-net/api` v0.81.0 (SSH keys carry `workspace_id`).
+
 ## 0.36.0
 
 - `phron_workspace` takes `suspended` (default `false`): `true` suspends the Workspace and `false` resumes it. A suspended Workspace's Servers answer nothing on the network until it is resumed (their disks and addresses are kept), and it refuses a new Server, load balancer, File System, Private Network or Object Storage bucket with "This Workspace is suspended.". Deleting a Server, changing its firewall, and starting, stopping or rebooting it still work. `state` is still what the API reports, and `terraform import` reads the suspension back.
