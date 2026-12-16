@@ -256,7 +256,7 @@ func TestPlanApplyWorkspaceSuspendedOutsideTerraform(t *testing.T) {
 // A Server that its Workspace refuses is refused with the API's sentence, unchanged: the Workspace's Server cap, and
 // a suspended Workspace.
 func TestPlanApplyServerRefusedByWorkspace(t *testing.T) {
-	for _, refusal := range []string{"This Workspace allows 1 Servers.", "This Workspace is suspended."} {
+	for _, refusal := range []string{"This Workspace allows 1 Server.", "This Workspace is suspended."} {
 		fake := newFakeServerService()
 		fake.refuseCreate = connect.NewError(connect.CodeFailedPrecondition, errors.New(refusal))
 		unitTest(t, testAPI{Server: fake},
