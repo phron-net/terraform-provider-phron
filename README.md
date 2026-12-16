@@ -40,6 +40,7 @@ terraform init && terraform apply
 | `phron_server` | A Server. Create waits until it is running; a size change resizes it in place; destroy deletes it, its disk and its disk backups for good. |
 | `phron_custom_operating_system` | A bootable disk saved from an on-demand disk backup, a bucket object or another Custom Operating System. Create waits until it is ready; a Server can be created from it (`custom_operating_system_id`). Billed by stored GiB while it exists. |
 | `phron_ssh_key` | A saved SSH public key that Servers install at first boot. |
+| `phron_workspace` | A Workspace: the unit that holds billable resources and is paid by one billing account. It has a name, your own `external_ref` and optional Server and vCPU limits; the default Workspace cannot be deleted. |
 | `phron_storage_bucket` | An S3-compatible bucket, optionally with Object Lock and a size limit. |
 | `phron_storage_bucket_limit` | The size limit of an existing bucket (use instead of `limit_bytes` on the bucket, not together). |
 | `phron_storage_key` | A Storage Access Key. |
@@ -52,6 +53,7 @@ terraform init && terraform apply
 | `data.phron_locations` | Locations a Server can live in. |
 | `data.phron_operating_systems` | Operating Systems a Server can be created from. |
 | `data.phron_server_quote` | Prices and checks a Server size. |
+| `data.phron_workspace` | One Workspace, by its id or by its `external_ref`. |
 | `data.phron_storage_overview` | State, endpoint, usage and price of a Workspace's Object Storage. |
 | `data.phron_dedicated_storage_quote` | Monthly fee, the price per reserved GB and hour, and whether a block can be bought in a Location. |
 | `data.phron_dedicated_storage_availability` | The blocks of dedicated storage that can be bought in a Location now. |

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.0
+
+- New resource `phron_workspace`: a Workspace of the Organization, the unit that holds billable resources and is paid by one billing account. It takes `name`, `external_ref` (your own reference, for example your customer's id in your billing system, which the data source finds the Workspace by) and `max_servers` and `max_vcpus` (0, the default, for no limit), and reports `id`, `slug`, `is_default` and `state` (`active` or `suspended`; the resource does not suspend or resume a Workspace). A rename, a reference change or a limit change is applied in place, and `terraform import` takes the Workspace's id. The default Workspace cannot be deleted. Destroying a Workspace needs it empty: Terraform destroys the resources that name it first.
+- New data source `phron_workspace`: one Workspace, found by its `id` or by its `external_ref`. It is an error when no Workspace, or more than one, has the reference.
+- Requires `github.com/phron-net/api` v0.80.0 (`WorkspaceService`).
+- Minimum versions for Workspaces: this provider 0.35.0, with `phron-cli` 0.4.0 for the same commands on the command line.
+
 ## 0.34.0
 
 - The `phron_server_quote` data source has a new attribute `server_fee_hourly_price`: the Dedicated Server fee's part of `hourly_price`, an hourly fee per Dedicated Server of a series that has one, the same at every size ("0" for a Shared or Lite Server, and for a series without a fee). `hourly_price` includes it. A commitment does not cover the fee; the `commitment` description says so.
