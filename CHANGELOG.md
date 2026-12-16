@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.0
+
+- The `phron_storage_overview` data source has a new attribute `egress_internet_free_stored_ratio`: since 2026-12-15, 1 Gbps Object Storage egress to the internet is free up to this multiple of the data stored (3, that is "3"), as the average over each UTC calendar month and per billing account; `price_per_tb_egress_internet` applies only above it. The average is known when the month ends, so the allowance is exact only then. It is empty when the allowance is a fixed amount or there is none.
+- `egress_internet_free_gb` is the fixed part of the allowance and is now 0 while the allowance is the multiple above; `egress_internet_bytes_this_month` is still raw bytes before the allowance.
+- Requires `github.com/phron-net/api` v0.81.0 (unchanged: it carries `egress_internet_free_stored_ratio`).
+
 ## 0.37.0
 
 - `phron_ssh_key` takes `workspace_id`: the key is saved in that Workspace (leave it out for the Organization's default Workspace; changing it replaces the key). A Server takes the keys of its own Workspace, and the same key may be saved in each Workspace. A key of another Workspace fails as "No such SSH key.", also in a Server's `ssh_key_ids`. Keys saved before Workspaces belong to the Organization's default Workspace, which is what `terraform import` reads.

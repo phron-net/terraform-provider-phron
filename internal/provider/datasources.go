@@ -326,6 +326,7 @@ type storageOverviewModel struct {
 	EgressInternet     types.Int64     `tfsdk:"egress_internet_bytes_this_month"`
 	EgressPhron        types.Int64     `tfsdk:"egress_phron_bytes_this_month"`
 	EgressFreeGB       types.Int64     `tfsdk:"egress_internet_free_gb"`
+	EgressFreeRatio    types.String    `tfsdk:"egress_internet_free_stored_ratio"`
 	PricePerGBMonthUSD types.String    `tfsdk:"price_per_gb_month_usd"`
 	PricePerGBHour     types.String    `tfsdk:"price_per_gb_hour"`
 	WriteRequestsPrice types.String    `tfsdk:"price_per_million_write_requests"`
@@ -343,29 +344,30 @@ func (d *storageOverviewDataSource) Schema(_ context.Context, _ datasource.Schem
 	resp.Schema = schema.Schema{
 		Description: "The state, endpoint, usage and price of a Workspace's Object Storage. Safe to read before any storage exists (state \"not_created\").",
 		Attributes: map[string]schema.Attribute{
-			"id":                               schema.StringAttribute{Computed: true, Description: "The Workspace id the overview describes."},
-			"workspace_id":                     schema.StringAttribute{Optional: true, Description: "The Workspace; empty means the Organization's default Workspace."},
-			"location":                         schema.StringAttribute{Optional: true, Description: "The Location of the storage, when the Workspace has storage in more than one."},
-			"dedicated_storage_id":             schema.StringAttribute{Optional: true, Description: "A dedicated storage (phron_dedicated_storage.id) of the Workspace; unset means its shared storage."},
-			"state":                            schema.StringAttribute{Computed: true, Description: "The storage state, for example \"active\" or \"not_created\"."},
-			"endpoint_url":                     schema.StringAttribute{Computed: true, Description: "The S3 endpoint; empty until the storage exists."},
-			"region":                           schema.StringAttribute{Computed: true, Description: "The S3 signing region."},
-			"bucket_name_prefix":               schema.StringAttribute{Computed: true, Description: "The text every bucket name of a shared Cell starts with."},
-			"stored_bytes":                     schema.Int64Attribute{Computed: true, Description: "Logical stored bytes (what is billed)."},
-			"object_count":                     schema.Int64Attribute{Computed: true, Description: "Number of objects."},
-			"bucket_count":                     schema.Int64Attribute{Computed: true, Description: "Number of buckets."},
-			"key_count":                        schema.Int64Attribute{Computed: true, Description: "Number of Storage Access Keys."},
-			"month_to_date_cost":               schema.StringAttribute{Computed: true, Description: "Storage charges so far this calendar month, in the currency below."},
-			"currency":                         schema.StringAttribute{Computed: true, Description: "The ISO 4217 currency of month_to_date_cost."},
-			"egress_internet_bytes_this_month": schema.Int64Attribute{Computed: true, Description: "Bytes sent to the internet this calendar month (UTC), as billing counts them: raw bytes, before the free first tier (egress_internet_free_gb) is applied. Data sent to Phron Servers is not in it (egress_phron_bytes_this_month). Null when this month's figure could not be read from billing (never read as 0)."},
-			"egress_phron_bytes_this_month":    schema.Int64Attribute{Computed: true, Description: "Bytes sent to Phron Servers this calendar month (UTC); not charged. Null when this month's figure could not be read from billing."},
-			"egress_internet_free_gb":          schema.Int64Attribute{Computed: true, Description: "The data sent to the internet that each UTC calendar month includes at no charge, in decimal GB (1000 is 1 TB); price_per_tb_egress_internet applies only above it. 0 when the month includes none."},
-			"price_per_gb_month_usd":           schema.StringAttribute{Computed: true, Description: "The price per GB-month in the pricing_currency (the _usd name is historical); empty while the Prices in that currency are not available. Kept for existing configurations; use price_per_gb_hour."},
-			"price_per_gb_hour":                schema.StringAttribute{Computed: true, Description: "The price per GB (1,000,000,000 bytes) per hour in the pricing_currency, to two significant figures; empty while the Prices in that currency are not available."},
-			"price_per_million_write_requests": schema.StringAttribute{Computed: true, Description: "The price per million write requests in the pricing_currency."},
-			"price_per_million_read_requests":  schema.StringAttribute{Computed: true, Description: "The price per million read requests in the pricing_currency."},
-			"price_per_tb_egress_internet":     schema.StringAttribute{Computed: true, Description: "The price per TB (1,000,000,000,000 bytes) of data sent from Object Storage to the internet, in the pricing_currency (data sent to a Phron Server is not charged); empty while the Prices in that currency are not available."},
-			"pricing_currency":                 schema.StringAttribute{Computed: true, Description: "The ISO 4217 code every price here is in: the currency of the Wallet that pays for the Organization (USD while no Wallet pays). Can differ from currency, which is the billing currency of the cost so far."},
+			"id":                                schema.StringAttribute{Computed: true, Description: "The Workspace id the overview describes."},
+			"workspace_id":                      schema.StringAttribute{Optional: true, Description: "The Workspace; empty means the Organization's default Workspace."},
+			"location":                          schema.StringAttribute{Optional: true, Description: "The Location of the storage, when the Workspace has storage in more than one."},
+			"dedicated_storage_id":              schema.StringAttribute{Optional: true, Description: "A dedicated storage (phron_dedicated_storage.id) of the Workspace; unset means its shared storage."},
+			"state":                             schema.StringAttribute{Computed: true, Description: "The storage state, for example \"active\" or \"not_created\"."},
+			"endpoint_url":                      schema.StringAttribute{Computed: true, Description: "The S3 endpoint; empty until the storage exists."},
+			"region":                            schema.StringAttribute{Computed: true, Description: "The S3 signing region."},
+			"bucket_name_prefix":                schema.StringAttribute{Computed: true, Description: "The text every bucket name of a shared Cell starts with."},
+			"stored_bytes":                      schema.Int64Attribute{Computed: true, Description: "Logical stored bytes (what is billed)."},
+			"object_count":                      schema.Int64Attribute{Computed: true, Description: "Number of objects."},
+			"bucket_count":                      schema.Int64Attribute{Computed: true, Description: "Number of buckets."},
+			"key_count":                         schema.Int64Attribute{Computed: true, Description: "Number of Storage Access Keys."},
+			"month_to_date_cost":                schema.StringAttribute{Computed: true, Description: "Storage charges so far this calendar month, in the currency below."},
+			"currency":                          schema.StringAttribute{Computed: true, Description: "The ISO 4217 currency of month_to_date_cost."},
+			"egress_internet_bytes_this_month":  schema.Int64Attribute{Computed: true, Description: "Bytes sent to the internet this calendar month (UTC), as billing counts them: raw bytes, before the month's free allowance (egress_internet_free_stored_ratio, or egress_internet_free_gb) is applied. Data sent to Phron Servers is not in it (egress_phron_bytes_this_month). Null when this month's figure could not be read from billing (never read as 0)."},
+			"egress_phron_bytes_this_month":     schema.Int64Attribute{Computed: true, Description: "Bytes sent to Phron Servers this calendar month (UTC); not charged. Null when this month's figure could not be read from billing."},
+			"egress_internet_free_gb":           schema.Int64Attribute{Computed: true, Description: "A fixed amount of data sent to the internet that each UTC calendar month includes at no charge, in decimal GB (1000 is 1 TB); price_per_tb_egress_internet applies only above it. 0 when the month includes no fixed amount, which is also the case while the allowance is a multiple of the stored data (egress_internet_free_stored_ratio)."},
+			"egress_internet_free_stored_ratio": schema.StringAttribute{Computed: true, Description: "The free allowance as a multiple of the data stored, as a decimal string (for example \"3\"): each billing account's UTC calendar month includes that many times the average amount of data it stored over the month, and price_per_tb_egress_internet applies only above it. The average is known when the month ends, so the allowance is exact only then. Empty when the allowance is a fixed amount (egress_internet_free_gb) or there is none."},
+			"price_per_gb_month_usd":            schema.StringAttribute{Computed: true, Description: "The price per GB-month in the pricing_currency (the _usd name is historical); empty while the Prices in that currency are not available. Kept for existing configurations; use price_per_gb_hour."},
+			"price_per_gb_hour":                 schema.StringAttribute{Computed: true, Description: "The price per GB (1,000,000,000 bytes) per hour in the pricing_currency, to two significant figures; empty while the Prices in that currency are not available."},
+			"price_per_million_write_requests":  schema.StringAttribute{Computed: true, Description: "The price per million write requests in the pricing_currency."},
+			"price_per_million_read_requests":   schema.StringAttribute{Computed: true, Description: "The price per million read requests in the pricing_currency."},
+			"price_per_tb_egress_internet":      schema.StringAttribute{Computed: true, Description: "The price per TB (1,000,000,000,000 bytes) of data sent from Object Storage to the internet, in the pricing_currency (data sent to a Phron Server is not charged); empty while the Prices in that currency are not available."},
+			"pricing_currency":                  schema.StringAttribute{Computed: true, Description: "The ISO 4217 code every price here is in: the currency of the Wallet that pays for the Organization (USD while no Wallet pays). Can differ from currency, which is the billing currency of the cost so far."},
 			"locations": schema.ListNestedAttribute{
 				Computed:     true,
 				Description:  "Every Location, with whether new storage can be created there now.",
@@ -408,6 +410,7 @@ func (d *storageOverviewDataSource) Read(ctx context.Context, req datasource.Rea
 	m.Currency = types.StringValue(o.GetUsage().GetCurrency())
 	m.EgressInternet, m.EgressPhron = egressFigures(o.GetUsage())
 	m.EgressFreeGB = types.Int64Value(int64(o.GetPricing().GetEgressInternetFreeGb()))
+	m.EgressFreeRatio = types.StringValue(o.GetPricing().GetEgressInternetFreeStoredRatio())
 	m.PricePerGBMonthUSD = types.StringValue(o.GetPricing().GetPricePerGbMonthUsd())
 	m.PricePerGBHour = types.StringValue(o.GetPricing().GetPricePerGbHour())
 	m.WriteRequestsPrice = types.StringValue(o.GetPricing().GetPricePerMillionWriteRequestsUsd())
