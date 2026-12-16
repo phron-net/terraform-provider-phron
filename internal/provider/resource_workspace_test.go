@@ -1,11 +1,15 @@
 package provider
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"testing"
 
+	"connectrpc.com/connect"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+
+	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
 )
 
 const workspaceAddr = "phron_workspace.eu"
@@ -174,4 +178,91 @@ func TestAccWorkspace(t *testing.T) {
 			},
 		},
 	})
+}
+
+// A Workspace is created suspended, resumed and suspended again by its suspended attribute, and imported with the
+// state the API reports.
+func TestPlanApplyWorkspaceSuspend(t *testing.T) {
+	unitTest(t, testAPI{Workspace: newFakeWorkspaceService()},
+		resource.TestStep{
+			Config: workspaceConfig(`
+  name      = "eu"
+  suspended = true`),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(workspaceAddr, "state", "suspended"),
+				resource.TestCheckResourceAttr(workspaceAddr, "suspended", "true"),
+			),
+		},
+		resource.TestStep{
+			Config: workspaceConfig(`
+  name      = "eu"
+  suspended = false`),
+			ConfigPlanChecks: expectUpdate(workspaceAddr),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(workspaceAddr, "state", "active"),
+				resource.TestCheckResourceAttr(workspaceAddr, "suspended", "false"),
+			),
+		},
+		resource.TestStep{
+			Config: workspaceConfig(`
+  name      = "eu"
+  suspended = true`),
+			ConfigPlanChecks: expectUpdate(workspaceAddr),
+			Check:            resource.TestCheckResourceAttr(workspaceAddr, "state", "suspended"),
+		},
+		resource.TestStep{
+			ResourceName:      workspaceAddr,
+			ImportState:       true,
+			ImportStateVerify: true,
+		},
+	)
+}
+
+// A Workspace suspended outside Terraform is read as suspended by a refresh, and the next configuration that
+// omits suspended plans the resume: the attribute defaults to false.
+func TestPlanApplyWorkspaceSuspendedOutsideTerraform(t *testing.T) {
+	fake := newFakeWorkspaceService()
+	suspendEu := func() {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		for _, w := range fake.workspaces {
+			if w.GetName() == "eu" {
+				w.State = phronv1.WorkspaceState_WORKSPACE_STATE_SUSPENDED
+			}
+		}
+	}
+	unitTest(t, testAPI{Workspace: fake},
+		resource.TestStep{Config: workspaceConfig(`  name = "eu"`)},
+		resource.TestStep{
+			PreConfig:    suspendEu,
+			RefreshState: true,
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(workspaceAddr, "suspended", "true"),
+				resource.TestCheckResourceAttr(workspaceAddr, "state", "suspended"),
+			),
+		},
+		resource.TestStep{
+			Config:           workspaceConfig(`  name = "eu"`),
+			ConfigPlanChecks: expectUpdate(workspaceAddr),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(workspaceAddr, "suspended", "false"),
+				resource.TestCheckResourceAttr(workspaceAddr, "state", "active"),
+			),
+		},
+	)
+}
+
+// A Server that its Workspace refuses is refused with the API's sentence, unchanged: the Workspace's Server cap, and
+// a suspended Workspace.
+func TestPlanApplyServerRefusedByWorkspace(t *testing.T) {
+	for _, refusal := range []string{"This Workspace allows 1 Servers.", "This Workspace is suspended."} {
+		fake := newFakeServerService()
+		fake.refuseCreate = connect.NewError(connect.CodeFailedPrecondition, errors.New(refusal))
+		unitTest(t, testAPI{Server: fake},
+			resource.TestStep{
+				Config:      serverConfig(serverSizeHCL),
+				ExpectError: regexp.MustCompile(regexp.QuoteMeta("failed_precondition: " + refusal)),
+			},
+		)
+	}
 }

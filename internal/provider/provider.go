@@ -232,6 +232,8 @@ func (p *phronProvider) DataSources(_ context.Context) []func() datasource.DataS
 		NewFileSystemQuoteDataSource,
 		NewLoadBalancerDataSource,
 		NewWorkspaceDataSource,
+		NewWorkspaceCostsDataSource,
+		NewWorkspaceCostDataSource,
 	}
 }
 

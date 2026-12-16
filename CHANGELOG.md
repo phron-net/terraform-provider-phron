@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.36.0
+
+- `phron_workspace` takes `suspended` (default `false`): `true` suspends the Workspace and `false` resumes it. A suspended Workspace's Servers answer nothing on the network until it is resumed (their disks and addresses are kept), and it refuses a new Server, load balancer, File System, Private Network or Object Storage bucket with "This Workspace is suspended.". Deleting a Server, changing its firewall, and starting, stopping or rebooting it still work. `state` is still what the API reports, and `terraform import` reads the suspension back.
+- A Server that its Workspace refuses (the Workspace's Server cap, or a suspended Workspace) fails its create or resize with the API's sentence, for example "This Workspace allows 1 Servers.", unchanged.
+- New data source `phron_workspace_costs`: what every Workspace of the Organization cost in one UTC month (`month`, written "YYYY-MM"), read through every page of the API's list. It gives `rated_through`, `month_complete`, the `totals` per currency and one `workspaces` line per Workspace and currency, with the amounts per Service. Invoice once `month_complete` is true: until then the amounts can still change. Amounts are decimal strings, before tax.
+- New data source `phron_workspace_cost`: what one Workspace cost per UTC day and per Service from `from_date` to `to_date` (both included, at most 366 days).
+- Requires `github.com/phron-net/api` v0.80.0 (`WorkspaceService`, unchanged).
+- Minimum versions for Workspaces: this provider 0.36.0, with `phron-cli` 0.5.0 for the same commands on the command line.
+
 ## 0.35.0
 
 - New resource `phron_workspace`: a Workspace of the Organization, the unit that holds billable resources and is paid by one billing account. It takes `name`, `external_ref` (your own reference, for example your customer's id in your billing system, which the data source finds the Workspace by) and `max_servers` and `max_vcpus` (0, the default, for no limit), and reports `id`, `slug`, `is_default` and `state` (`active` or `suspended`; the resource does not suspend or resume a Workspace). A rename, a reference change or a limit change is applied in place, and `terraform import` takes the Workspace's id. The default Workspace cannot be deleted. Destroying a Workspace needs it empty: Terraform destroys the resources that name it first.

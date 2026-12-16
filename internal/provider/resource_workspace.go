@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -38,6 +39,7 @@ type workspaceModel struct {
 	ExternalRef types.String `tfsdk:"external_ref"`
 	MaxServers  types.Int64  `tfsdk:"max_servers"`
 	MaxVCPUs    types.Int64  `tfsdk:"max_vcpus"`
+	Suspended   types.Bool   `tfsdk:"suspended"`
 	Slug        types.String `tfsdk:"slug"`
 	IsDefault   types.Bool   `tfsdk:"is_default"`
 	State       types.String `tfsdk:"state"`
@@ -84,6 +86,12 @@ func (r *workspaceResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				Description: "The most vCPUs the Workspace's Servers may hold together, a resize counted at its new size. 0, the default, is no limit.",
 				Validators:  []validator.Int64{int64validator.Between(0, 2147483647)},
 			},
+			"suspended": schema.BoolAttribute{
+				Optional:    true,
+				Computed:    true,
+				Default:     booldefault.StaticBool(false),
+				Description: "Whether the Workspace is suspended. True suspends it: its Servers answer nothing on the network (their disks and addresses are kept), and it takes no new Server, load balancer, File System, Private Network or Object Storage bucket. Deleting a Server, changing its firewall, and starting, stopping or rebooting it still work. False resumes it. Changed in place.",
+			},
 			"slug": schema.StringAttribute{
 				Computed:      true,
 				Description:   "A short lowercase label made from the name, unique within the Organization. It names the Workspace where an identifier is needed.",
@@ -96,7 +104,7 @@ func (r *workspaceResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			},
 			"state": schema.StringAttribute{
 				Computed:    true,
-				Description: "\"active\" or \"suspended\". A suspended Workspace's Servers answer nothing on the network and it takes no new resource. This resource does not suspend or resume it.",
+				Description: "\"active\" or \"suspended\", as the API reports it. Set `suspended` to change it.",
 			},
 		},
 	}
@@ -116,6 +124,7 @@ func applyWorkspace(m *workspaceModel, w *phronv1.Workspace) {
 	}
 	m.MaxServers = types.Int64Value(int64(w.GetMaxServers()))
 	m.MaxVCPUs = types.Int64Value(int64(w.GetMaxVcpus()))
+	m.Suspended = types.BoolValue(w.GetState() == phronv1.WorkspaceState_WORKSPACE_STATE_SUSPENDED)
 	m.Slug = types.StringValue(w.GetSlug())
 	m.IsDefault = types.BoolValue(w.GetIsDefault())
 	m.State = types.StringValue(enumWord("WORKSPACE_STATE_", w.GetState().String()))
@@ -149,6 +158,29 @@ func (r *workspaceResource) setLimits(ctx context.Context, id string, maxServers
 	return res.Msg.GetWorkspace(), nil
 }
 
+// setSuspended suspends or resumes the Workspace and returns the Workspace the call answers with. Both calls are
+// idempotent, so an Unavailable answer is retried.
+func (r *workspaceResource) setSuspended(ctx context.Context, id string, suspended bool) (*phronv1.Workspace, error) {
+	var w *phronv1.Workspace
+	err := retryUnavailable(ctx, func() error {
+		if suspended {
+			res, err := r.clients.Workspace.SuspendWorkspace(ctx, connect.NewRequest(&phronv1.SuspendWorkspaceRequest{WorkspaceId: id}))
+			if err != nil {
+				return err
+			}
+			w = res.Msg.GetWorkspace()
+			return nil
+		}
+		res, err := r.clients.Workspace.ResumeWorkspace(ctx, connect.NewRequest(&phronv1.ResumeWorkspaceRequest{WorkspaceId: id}))
+		if err != nil {
+			return err
+		}
+		w = res.Msg.GetWorkspace()
+		return nil
+	})
+	return w, err
+}
+
 func (r *workspaceResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var m workspaceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
@@ -177,8 +209,8 @@ func (r *workspaceResource) Create(ctx context.Context, req resource.CreateReque
 		addErr(&resp.Diagnostics, "Creating the Workspace failed", err)
 		return
 	}
-	// The id is in state from here on: a failed limit leaves the Workspace tainted, not orphaned.
-	maxServers, maxVCPUs := m.MaxServers.ValueInt64(), m.MaxVCPUs.ValueInt64()
+	// The id is in state from here on: a failed limit or suspension leaves the Workspace tainted, not orphaned.
+	maxServers, maxVCPUs, wantSuspended := m.MaxServers.ValueInt64(), m.MaxVCPUs.ValueInt64(), m.Suspended.ValueBool()
 	applyWorkspace(&m, created)
 	if maxServers != 0 || maxVCPUs != 0 {
 		withLimits, err := r.setLimits(ctx, created.GetId(), maxServers, maxVCPUs)
@@ -186,6 +218,14 @@ func (r *workspaceResource) Create(ctx context.Context, req resource.CreateReque
 			addErr(&resp.Diagnostics, "Setting the Workspace's limits failed", err)
 		} else if withLimits != nil {
 			applyWorkspace(&m, withLimits)
+		}
+	}
+	if wantSuspended {
+		suspended, err := r.setSuspended(ctx, created.GetId(), true)
+		if err != nil {
+			addErr(&resp.Diagnostics, "Suspending the Workspace failed", err)
+		} else if suspended != nil {
+			applyWorkspace(&m, suspended)
 		}
 	}
 	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
@@ -222,7 +262,7 @@ func (r *workspaceResource) Read(ctx context.Context, req resource.ReadRequest, 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
-// Update renames the Workspace when its name or external_ref changes, sets its limits when they change, and reads
+// Update renames the Workspace when its name or external_ref changes, sets its limits and suspension when they change, and reads
 // the result back. A failed step leaves the steps that went through in the state (saveAfterFailedUpdate).
 func (r *workspaceResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan, prior workspaceModel
@@ -265,6 +305,11 @@ func (r *workspaceResource) apply(ctx context.Context, plan *workspaceModel, pri
 	}
 	if !plan.MaxServers.Equal(prior.MaxServers) || !plan.MaxVCPUs.Equal(prior.MaxVCPUs) {
 		if _, err := r.setLimits(ctx, id, plan.MaxServers.ValueInt64(), plan.MaxVCPUs.ValueInt64()); err != nil {
+			return err
+		}
+	}
+	if !plan.Suspended.Equal(prior.Suspended) {
+		if _, err := r.setSuspended(ctx, id, plan.Suspended.ValueBool()); err != nil {
 			return err
 		}
 	}

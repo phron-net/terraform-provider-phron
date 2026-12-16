@@ -15,10 +15,12 @@ A Workspace of the Organization: the unit that holds billable resources (Servers
 ```terraform
 # A Workspace for one legal entity of the Organization: a reference from your own system (here, your customer's id)
 # and a limit of 10 Servers. Resources name it with workspace_id (for example phron_server).
+# Set suspended to true to suspend it: its Servers answer nothing until it is set back to false.
 resource "phron_workspace" "entity_a" {
   name         = "entity-a"
   external_ref = "customer-1042"
   max_servers  = 10
+  suspended    = false
 }
 ```
 
@@ -34,13 +36,14 @@ resource "phron_workspace" "entity_a" {
 - `external_ref` (String) Your own reference for the Workspace, for example the id of your customer in your billing system: 1 to 128 characters, not necessarily unique. Changed in place; remove it from the configuration to clear it. `data.phron_workspace` finds the Workspace by it.
 - `max_servers` (Number) The most Servers the Workspace may hold, a Server counted while it is not deleted. 0, the default, is no limit. Lowering it below what the Workspace holds only refuses new Servers.
 - `max_vcpus` (Number) The most vCPUs the Workspace's Servers may hold together, a resize counted at its new size. 0, the default, is no limit.
+- `suspended` (Boolean) Whether the Workspace is suspended. True suspends it: its Servers answer nothing on the network (their disks and addresses are kept), and it takes no new Server, load balancer, File System, Private Network or Object Storage bucket. Deleting a Server, changing its firewall, and starting, stopping or rebooting it still work. False resumes it. Changed in place.
 
 ### Read-Only
 
 - `id` (String) The Workspace id.
 - `is_default` (Boolean) True for the Organization's default Workspace, the one an empty `workspace_id` means.
 - `slug` (String) A short lowercase label made from the name, unique within the Organization. It names the Workspace where an identifier is needed.
-- `state` (String) "active" or "suspended". A suspended Workspace's Servers answer nothing on the network and it takes no new resource. This resource does not suspend or resume it.
+- `state` (String) "active" or "suspended", as the API reports it. Set `suspended` to change it.
 
 ## Import
 

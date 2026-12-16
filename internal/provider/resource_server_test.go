@@ -19,14 +19,15 @@ import (
 type fakeServerService struct {
 	phronv1connect.UnimplementedServerServiceHandler
 
-	mu          sync.Mutex
-	servers     map[string]*phronv1.Server
-	byRequest   map[string]string
-	gets        map[string]int
-	creates     int
-	failCreates int // answer this many CreateServer calls with Unavailable first
-	failBuild   bool
-	lastCreate  *phronv1.CreateServerRequest
+	mu           sync.Mutex
+	servers      map[string]*phronv1.Server
+	byRequest    map[string]string
+	gets         map[string]int
+	creates      int
+	failCreates  int   // answer this many CreateServer calls with Unavailable first
+	refuseCreate error // answer every CreateServer call with this error, as a Workspace's refusal does
+	failBuild    bool
+	lastCreate   *phronv1.CreateServerRequest
 
 	resizes       []*phronv1.ResizeServerRequest
 	seriesChanges int
@@ -64,6 +65,9 @@ func (f *fakeServerService) CreateServer(_ context.Context, req *connect.Request
 	if f.failCreates > 0 {
 		f.failCreates--
 		return nil, connect.NewError(connect.CodeUnavailable, errFake)
+	}
+	if f.refuseCreate != nil {
+		return nil, f.refuseCreate
 	}
 	m := req.Msg
 	f.lastCreate = m
