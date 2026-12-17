@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.40.2
+
+- The `reverse_dns` description of `phron_ipv4_address` says that, while no name is set, the API reports none, so the attribute is empty and the provider's default name applies: "Leave it out, or set it to \"\", for no name: the provider's default name applies." It no longer says the address keeps a generic name. No behaviour change.
+- The descriptions of `server_id` and `is_main` no longer say the guest takes a change at its DHCP renewal: the Server takes an attached address at its next restart. Use this version rather than 0.40.1 for the wording; the 0.40.0 and 0.40.1 entries below keep what they said.
+
 ## 0.40.1
 
 - Fix: a `phron_ipv4_address` created with a `reverse_dns` name and a `server_id` in the same apply failed with "Provider produced inconsistent result after apply", because the name the API set after the attach was not kept in the state. The address was held and attached; the next apply would have changed it in place. Use this version rather than 0.40.0.

@@ -31,15 +31,15 @@ resource "phron_ipv4_address" "mail" {
 
 ### Optional
 
-- `reverse_dns` (String) The reverse DNS name (PTR record) of the address, for example "mail.example.com": a host name of dot-separated labels of 1 to 63 ASCII letters, digits and hyphens, at most 253 characters, not an IP address; one trailing dot is allowed and ignored. Left out, the address keeps the generic name the provider gives it. Set to "" to go back to that generic name. Mail servers need a name that matches their forward DNS record. A new name can take a few minutes to show everywhere, since resolvers cache answers.
-- `server_id` (String) The Server the address is attached to: a Server of the same Workspace and Location. Leave it out, or set it to null, while the address is not attached. Setting, changing or removing it attaches, moves or detaches the address in place; a Server that is locked or failed refuses the change. The first address attached to a Server is its main IPv4, and when the main one is detached the next attached address becomes main. The guest takes an attach or a detach at its next DHCP renewal (about five minutes) or a restart.
+- `reverse_dns` (String) The reverse DNS name (PTR record) of the address, for example "mail.example.com": a host name of dot-separated labels of 1 to 63 ASCII letters, digits and hyphens, at most 253 characters, not an IP address; one trailing dot is allowed and ignored. Leave it out, or set it to "", for no name: the provider's default name applies. Mail servers need a name that matches their forward DNS record. A new name can take a few minutes to show everywhere, since resolvers cache answers.
+- `server_id` (String) The Server the address is attached to: a Server of the same Workspace and Location. Leave it out, or set it to null, while the address is not attached. Setting, changing or removing it attaches, moves or detaches the address in place; a Server that is locked or failed refuses the change. The first address attached to a Server is its main IPv4, and when the main one is detached the next attached address becomes main. The Server takes an attached address at its next restart.
 - `workspace_id` (String) The Workspace that holds the address, for good. Leave it out for the Organization's default Workspace. The address attaches only to a Server of this Workspace. Changing it replaces the address.
 
 ### Read-Only
 
 - `address` (String) The IPv4 address in dotted form, for example "203.0.113.10".
 - `id` (String) The IPv4 Address id.
-- `is_main` (Boolean) True while the address is its Server's main IPv4 (the source of the Server's IPv4 traffic and the address its guest is given by DHCP). False while it is not attached.
+- `is_main` (Boolean) True while the address is its Server's main IPv4 (the source of the Server's IPv4 traffic). False while it is not attached.
 - `state` (String) "held" while the address can be attached, or "retired" while Phron keeps it back, for example because its Server was quarantined. A retired address cannot be attached until Phron returns it.
 
 ## Import
