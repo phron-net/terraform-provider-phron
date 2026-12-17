@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.40.0
+
+- New resource `phron_ipv4_address`: a public IPv4 address that a Workspace holds in one Location, billed for every hour it is held, attached or not. It takes `location` (replaces the address when changed), `workspace_id` (the default Workspace when left out, replaces it when changed) and `server_id`, which attaches, moves or detaches the address in place: the first address attached to a Server is its main IPv4, and the guest takes the change at its next DHCP renewal or a restart. `reverse_dns` sets the address's reverse DNS name (PTR record); `""` goes back to the generic name the provider gives it. It reports `address`, `is_main` and `state` (`held`, or `retired` while Phron keeps the address back). Destroying the resource detaches the address and deletes it, for good. `terraform import` takes the address's id.
+- `phron_server` takes `new_ipv4_addresses` (0 to 8, default 0): the number of addresses bought in the Server's location and attached at creation, the first one main. The Server is created with all of them or none. It is set at creation only: a change on an existing Server is refused when the plan is made, and never replaces the Server. Those addresses are not managed by Terraform after the create: destroying the Server detaches them and keeps them, billed. Manage them as `phron_ipv4_address` resources (import each by its id), or delete them with `phron ipv4 delete`.
+- `phron_server` reports `ipv4_addresses`: the addresses attached to the Server, main first, empty for a Server with none.
+- Requires `github.com/phron-net/api` v0.87.0 (the IPv4 Address calls, `Server.ipv4_addresses` and `CreateServerRequest.new_ipv4_addresses`).
+- Minimum versions for IPv4 Addresses: this provider 0.40.0, with `phron-cli` 0.7.0 for the same commands on the command line.
+- The reverse DNS name of an IPv4 address is set on `phron_ipv4_address.reverse_dns`, not on the Server.
+
 ## 0.39.0
 
 - `phron_server` takes `ipv6_reverse_dns`: the reverse DNS name (PTR record) of the Server's IPv6 address, for example `"mail.example.com"`. It is set after the Server runs and changed or removed in place, without a restart: leave it out, or set it to `""`, for no name (an IPv6 address with no name has no PTR record). A name is dot-separated labels of 1 to 63 ASCII letters, digits and hyphens, at most 253 characters and not an IP address; one trailing dot is allowed and ignored, and the plan checks the rule before anything is called. `terraform import` reads the name back. A new name can take a few minutes to show everywhere, since resolvers cache answers. A Server whose address is built by the system itself from its MAC (an installer, or a Custom Operating System without cloud-init, on an own /64) does not use the named address. A locked or failed Server refuses the change.

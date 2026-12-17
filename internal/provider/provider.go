@@ -206,6 +206,7 @@ func (p *phronProvider) Resources(_ context.Context) []func() resource.Resource 
 		NewCustomOperatingSystemResource,
 		NewPrivateNetworkResource,
 		NewSSHKeyResource,
+		NewIPv4AddressResource,
 		NewStorageBucketResource,
 		NewStorageBucketLimitResource,
 		NewStorageKeyResource,

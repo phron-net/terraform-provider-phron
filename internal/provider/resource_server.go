@@ -17,6 +17,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
@@ -74,6 +75,8 @@ type serverModel struct {
 	Uplink                  types.String `tfsdk:"uplink"`
 	ScheduledDiskBackups    types.Bool   `tfsdk:"scheduled_disk_backups"`
 	IPv6ReverseDNS          types.String `tfsdk:"ipv6_reverse_dns"`
+	NewIPv4Addresses        types.Int64  `tfsdk:"new_ipv4_addresses"`
+	IPv4Addresses           types.List   `tfsdk:"ipv4_addresses"`
 }
 
 func (r *serverResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -209,6 +212,20 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Description: "The reverse DNS name (PTR record) of the Server's IPv6 address, for example \"mail.example.com\": a host name of dot-separated labels of 1 to 63 ASCII letters, digits and hyphens, at most 253 characters, not an IP address; one trailing dot is allowed and ignored. Leave it out, or set it to \"\", for no name: an IPv6 address with no name has no PTR record at all. " +
 					"Set after the Server runs and changed in place, without a restart. It names the IPv6 address the Server's system is given by cloud-init (the address ssh_address shows); a system that builds its own address from its MAC (an installer, or a Custom Operating System without cloud-init, on an own /64) does not use it. " +
 					"A new name can take a few minutes to show everywhere, since resolvers cache answers. Forward DNS (the AAAA record) is yours to set; many mail servers want it to match. A Server that is locked or failed refuses the change.",
+			},
+			"new_ipv4_addresses": schema.Int64Attribute{
+				Optional:   true,
+				Computed:   true,
+				Default:    int64default.StaticInt64(0),
+				Validators: []validator.Int64{int64validator.Between(0, 8)},
+				Description: "How many new IPv4 Addresses to buy in the Server's location and attach to it at creation, from 0 to 8 (default 0). The first one becomes the Server's main IPv4. The Server is created with all of them or none: when one cannot be bought, the apply fails with the reason and nothing is created or billed. " +
+					"It is set at creation only: a change of it on an existing Server is refused when the plan is made, and never replaces the Server. The addresses are not managed by this resource after the create: destroying the Server detaches them and keeps them, billed as before. To manage an address's lifecycle, use phron_ipv4_address (import it by its id; the Server's ipv4_addresses lists the addresses).",
+			},
+			"ipv4_addresses": schema.ListAttribute{
+				Computed:      true,
+				ElementType:   types.StringType,
+				Description:   "The IPv4 addresses attached to the Server, its main one first. Empty for a Server with none, which is reachable over IPv6 only. Read from the API on each refresh, so an address attached or detached with phron_ipv4_address shows here after the next refresh.",
+				PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 			},
 			"tier": schema.StringAttribute{
 				Optional:      true,
@@ -365,6 +382,7 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 		return
 	}
 	planCommitmentChange(&resp.Diagnostics, &plan, &prior)
+	planIPv4Count(&resp.Diagnostics, &plan, &prior)
 	if !resp.Diagnostics.HasError() {
 		r.planLiteResize(ctx, &resp.Diagnostics, &plan, &prior)
 	}
@@ -436,6 +454,7 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	} else if m.SeriesCode.IsUnknown() || m.SeriesCode.IsNull() {
 		m.SeriesCode = types.StringValue("")
 	}
+	m.IPv4Addresses = ipv4AddressAddresses(s.GetIpv4Addresses())
 	if !full {
 		return
 	}
@@ -457,6 +476,17 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	m.IPv6ReverseDNS = readReverseDNS(m.IPv6ReverseDNS, s.GetIpv6ReverseDns())
 	m.PrivateNetworkAllowed = readAllowedAddresses(ctx, m.PrivateNetworkAllowed, s)
 	m.PrivateNetworkBootURLs = readBootURLs(ctx, m.PrivateNetworkBootURLs, s)
+}
+
+// planIPv4Count refuses a change of new_ipv4_addresses on an existing Server: the addresses are bought with the
+// Server when it is created. A state without the count (an imported Server) takes the configured value silently.
+func planIPv4Count(diags *diag.Diagnostics, plan, prior *serverModel) {
+	if plan.NewIPv4Addresses.IsUnknown() || prior.NewIPv4Addresses.IsNull() || plan.NewIPv4Addresses.Equal(prior.NewIPv4Addresses) {
+		return
+	}
+	diags.AddAttributeError(path.Root("new_ipv4_addresses"), "New IPv4 Addresses are set at creation only",
+		fmt.Sprintf("The Server was created with new_ipv4_addresses = %d and the configuration says %d. New addresses are bought with the Server when it is created; changing the count on an existing Server is refused and does not replace the Server. To add an address to this Server, use a phron_ipv4_address resource with its server_id. Set new_ipv4_addresses back to %d.",
+			prior.NewIPv4Addresses.ValueInt64(), plan.NewIPv4Addresses.ValueInt64(), prior.NewIPv4Addresses.ValueInt64()))
 }
 
 // getServer reads one Server.
@@ -555,6 +585,7 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 		InstallMediaIds:         media,
 		Firmware:                firmwareToProto(m.Firmware.ValueString()),
 		Commitment:              choice,
+		NewIpv4Addresses:        int32(m.NewIPv4Addresses.ValueInt64()),
 	}
 	if !m.TPM.IsNull() && !m.TPM.IsUnknown() {
 		tpm := m.TPM.ValueBool()

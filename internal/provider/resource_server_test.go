@@ -45,6 +45,8 @@ type fakeServerService struct {
 	// allowedCalls are the UpdatePrivateNetworkAttachment requests, in order.
 	allowedCalls []*phronv1.UpdatePrivateNetworkAttachmentRequest
 	bmcPasswords int
+	// ipv4 is the IPv4 Address stock (fakes_ipv4_test.go).
+	ipv4 fakeIPv4s
 	// commit is what the fake answers about commitments (fakes_commitment_test.go).
 	commit fakeCommitments
 }
@@ -103,6 +105,7 @@ func (f *fakeServerService) CreateServer(_ context.Context, req *connect.Request
 	}
 	f.servers[s.Id] = s
 	f.byRequest[m.GetRequestId()] = s.Id
+	f.buyAddresses(s, int(m.GetNewIpv4Addresses()))
 	return connect.NewResponse(&phronv1.CreateServerResponse{Server: s, CommitmentOrder: f.commit.orderFor(m, s)}), nil
 }
 
@@ -125,6 +128,7 @@ func (f *fakeServerService) GetServer(_ context.Context, req *connect.Request[ph
 		}
 	case phronv1.ServerState_SERVER_STATE_DELETING:
 		if f.gets[id] >= 2 {
+			f.detachAllOf(id)
 			delete(f.servers, id)
 			return nil, connect.NewError(connect.CodeNotFound, errFake)
 		}
