@@ -36,6 +36,8 @@ type fakeServerService struct {
 	resizeExhausted bool
 	enrols          int
 	unenrols        int
+	// reverseDNSCalls are the names SetServerIpv6ReverseDns was called with, in order.
+	reverseDNSCalls []string
 	// seriesSells, when set, is the size the fake series sells for any quote; seriesCannotSell makes it sell nothing.
 	seriesSells      *phronv1.ServerSize
 	seriesCannotSell string
@@ -241,6 +243,19 @@ func (f *fakeServerService) ChangeServerSeries(_ context.Context, req *connect.R
 	return connect.NewResponse(&phronv1.ChangeServerSeriesResponse{Server: s}), nil
 }
 
+func (f *fakeServerService) SetServerIpv6ReverseDns(_ context.Context, req *connect.Request[phronv1.SetServerIpv6ReverseDnsRequest]) (*connect.Response[phronv1.SetServerIpv6ReverseDnsResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reverseDNSCalls = append(f.reverseDNSCalls, req.Msg.GetReverseDns())
+	s, ok := f.servers[req.Msg.GetServerId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errFake)
+	}
+	// As the API stores it: spaces and one trailing dot removed, the case kept.
+	s.Ipv6ReverseDns = normalizeReverseDNS(req.Msg.GetReverseDns())
+	return connect.NewResponse(&phronv1.SetServerIpv6ReverseDnsResponse{Server: s}), nil
+}
+
 func (f *fakeServerService) EnrollServerDiskBackups(_ context.Context, req *connect.Request[phronv1.EnrollServerDiskBackupsRequest]) (*connect.Response[phronv1.EnrollServerDiskBackupsResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -298,6 +313,7 @@ func testServerModel() *serverModel {
 		OwnPrefix:               types.BoolValue(false),
 		Uplink:                  types.StringValue("1gbps"),
 		ScheduledDiskBackups:    types.BoolValue(false),
+		IPv6ReverseDNS:          types.StringNull(),
 	}
 }
 

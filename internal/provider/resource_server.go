@@ -73,6 +73,7 @@ type serverModel struct {
 	OwnPrefix               types.Bool   `tfsdk:"own_prefix"`
 	Uplink                  types.String `tfsdk:"uplink"`
 	ScheduledDiskBackups    types.Bool   `tfsdk:"scheduled_disk_backups"`
+	IPv6ReverseDNS          types.String `tfsdk:"ipv6_reverse_dns"`
 }
 
 func (r *serverResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -201,6 +202,13 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Default:  booldefault.StaticBool(false),
 				Description: "Take a scheduled disk backup of the Server each day, billed hourly per GiB of its disk while enrolled (see scheduled_disk_backup_hourly_price of the phron_server_quote data source). " +
 					"A new Server is not enrolled: true turns the backups on after the create, false turns them off, both in place. Copies already taken stay restorable until they expire, seven days after they were taken.",
+			},
+			"ipv6_reverse_dns": schema.StringAttribute{
+				Optional:   true,
+				Validators: []validator.String{reverseDNSValidator{}},
+				Description: "The reverse DNS name (PTR record) of the Server's IPv6 address, for example \"mail.example.com\": a host name of dot-separated labels of 1 to 63 ASCII letters, digits and hyphens, at most 253 characters, not an IP address; one trailing dot is allowed and ignored. Leave it out, or set it to \"\", for no name: an IPv6 address with no name has no PTR record at all. " +
+					"Set after the Server runs and changed in place, without a restart. It names the IPv6 address the Server's system is given by cloud-init (the address ssh_address shows); a system that builds its own address from its MAC (an installer, or a Custom Operating System without cloud-init, on an own /64) does not use it. " +
+					"A new name can take a few minutes to show everywhere, since resolvers cache answers. Forward DNS (the AAAA record) is yours to set; many mail servers want it to match. A Server that is locked or failed refuses the change.",
 			},
 			"tier": schema.StringAttribute{
 				Optional:      true,
@@ -446,6 +454,7 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 	if keys := s.GetSshKeyIds(); len(keys) > 0 {
 		m.SSHKeyIDs = stringsToSet(keys)
 	}
+	m.IPv6ReverseDNS = readReverseDNS(m.IPv6ReverseDNS, s.GetIpv6ReverseDns())
 	m.PrivateNetworkAllowed = readAllowedAddresses(ctx, m.PrivateNetworkAllowed, s)
 	m.PrivateNetworkBootURLs = readBootURLs(ctx, m.PrivateNetworkBootURLs, s)
 }

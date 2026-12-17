@@ -35,6 +35,8 @@ type serverChange struct {
 	wantUplink string
 	// backups, when set, enrols the Server in scheduled disk backups (true) or unenrols it (false).
 	backups *bool
+	// reverseDNS, when set, is the IPv6 reverse DNS name to set ("" removes it).
+	reverseDNS *string
 	// growsLite is set when the resize adds vCPUs, memory or disk to a Lite Server: the added usage may need a
 	// commitment, bought with the resize for commitmentMonths months (0 when the configuration sets none).
 	growsLite        bool
@@ -63,6 +65,9 @@ func planServerChange(ctx context.Context, plan, prior *serverModel) (serverChan
 		if plan.ScheduledDiskBackups.ValueBool() {
 			enrol := true
 			c.backups = &enrol
+		}
+		if name := reverseDNSOf(plan); name != "" {
+			c.reverseDNS = &name
 		}
 		return c, nil
 	}
@@ -108,7 +113,18 @@ func planServerChange(ctx context.Context, plan, prior *serverModel) (serverChan
 	if want := plan.ScheduledDiskBackups.ValueBool(); want != prior.ScheduledDiskBackups.ValueBool() {
 		c.backups = &want
 	}
+	if want, had := reverseDNSOf(plan), reverseDNSOf(prior); want != had {
+		c.reverseDNS = &want
+	}
 	return c, nil
+}
+
+// reverseDNSOf is the IPv6 reverse DNS name a model asks for, as the API stores it; "" for none.
+func reverseDNSOf(m *serverModel) string {
+	if m.IPv6ReverseDNS.IsNull() || m.IPv6ReverseDNS.IsUnknown() {
+		return ""
+	}
+	return normalizeReverseDNS(m.IPv6ReverseDNS.ValueString())
 }
 
 // attachmentChanges is one call per network whose allowed addresses or boot URL differ between plan and prior, a
@@ -220,6 +236,13 @@ func (r *serverResource) runServerChange(ctx context.Context, m *serverModel, c 
 		if err := r.setScheduledDiskBackups(ctx, m, *c.backups); err != nil {
 			return err
 		}
+	}
+	if c.reverseDNS != nil {
+		res, err := r.clients.Server.SetServerIpv6ReverseDns(ctx, connect.NewRequest(&phronv1.SetServerIpv6ReverseDnsRequest{ServerId: id, ReverseDns: *c.reverseDNS}))
+		if err != nil {
+			return err
+		}
+		applyServer(ctx, m, res.Msg.GetServer(), false)
 	}
 	final, err := getServer(ctx, r.clients, id)
 	if err != nil {

@@ -14,6 +14,7 @@ resource "phron_server" "web" {
 
   # uplink = "10gbps" # a 10 Gbps uplink for a fee on top of the price; with no 10 Gbit room the Server runs on 1gbps and the apply warns
   # scheduled_disk_backups = true # a daily disk backup of the disk, billed hourly while enrolled
+  # ipv6_reverse_dns = "mail.example.com" # the PTR record of the Server's IPv6 address; set it to match the AAAA record you publish
 
   # The Server tier is Lite, Standard ("shared") or Dedicated. A Lite Server is the lower-priced one: it shares processor
   # time like a Standard Server, and its memory may be slower under pressure.

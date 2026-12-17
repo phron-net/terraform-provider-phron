@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.0
+
+- `phron_server` takes `ipv6_reverse_dns`: the reverse DNS name (PTR record) of the Server's IPv6 address, for example `"mail.example.com"`. It is set after the Server runs and changed or removed in place, without a restart: leave it out, or set it to `""`, for no name (an IPv6 address with no name has no PTR record). A name is dot-separated labels of 1 to 63 ASCII letters, digits and hyphens, at most 253 characters and not an IP address; one trailing dot is allowed and ignored, and the plan checks the rule before anything is called. `terraform import` reads the name back. A new name can take a few minutes to show everywhere, since resolvers cache answers. A Server whose address is built by the system itself from its MAC (an installer, or a Custom Operating System without cloud-init, on an own /64) does not use the named address. A locked or failed Server refuses the change.
+- Requires `github.com/phron-net/api` v0.85.0 (`SetServerIpv6ReverseDns` and `Server.ipv6_reverse_dns`).
+- Minimum version for the IPv6 reverse DNS name: this provider 0.39.0. The reverse DNS name of an IPv4 address belongs to the IPv4 Address resource, which does not exist yet.
+
 ## 0.38.0
 
 - The `phron_storage_overview` data source has a new attribute `egress_internet_free_stored_ratio`: since 2026-12-15, 1 Gbps Object Storage egress to the internet is free up to this multiple of the data stored (3, that is "3"), as the average over each UTC calendar month and per billing account; `price_per_tb_egress_internet` applies only above it. The average is known when the month ends, so the allowance is exact only then. It is empty when the allowance is a fixed amount or there is none.
