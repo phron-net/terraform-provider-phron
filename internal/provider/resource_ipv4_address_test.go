@@ -53,14 +53,17 @@ func TestPlanApplyIPv4Address(t *testing.T) {
 			Check: resource.ComposeAggregateTestCheckFunc(
 				resource.TestCheckResourceAttrPair(ipv4Addr, "server_id", "phron_server.web", "id"),
 				resource.TestCheckResourceAttr(ipv4Addr, "is_main", "true"),
-				resource.TestCheckResourceAttr("phron_server.web", "ipv4_addresses.#", "1"),
-				resource.TestCheckResourceAttr("phron_server.web", "ipv4_addresses.0", "203.0.113.1"),
 			),
 		},
 		resource.TestStep{
 			Config:           ipv4ServerConfig(true, `  reverse_dns = "mail.example.com"`),
 			ConfigPlanChecks: expectUpdate(ipv4Addr),
-			Check:            resource.TestCheckResourceAttr(ipv4Addr, "reverse_dns", "mail.example.com"),
+			// The Server is read again before this plan, so its list shows the attach made in the step before.
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(ipv4Addr, "reverse_dns", "mail.example.com"),
+				resource.TestCheckResourceAttr("phron_server.web", "ipv4_addresses.#", "1"),
+				resource.TestCheckResourceAttr("phron_server.web", "ipv4_addresses.0", "203.0.113.1"),
+			),
 		},
 		resource.TestStep{
 			Config:           ipv4ServerConfig(false, `  reverse_dns = "mail.example.com"`),
@@ -68,8 +71,12 @@ func TestPlanApplyIPv4Address(t *testing.T) {
 			Check: resource.ComposeAggregateTestCheckFunc(
 				resource.TestCheckNoResourceAttr(ipv4Addr, "server_id"),
 				resource.TestCheckResourceAttr(ipv4Addr, "is_main", "false"),
-				resource.TestCheckResourceAttr("phron_server.web", "ipv4_addresses.#", "0"),
 			),
+		},
+		// The same configuration again: the refresh before this plan reads the Server without the address.
+		resource.TestStep{
+			Config: ipv4ServerConfig(false, `  reverse_dns = "mail.example.com"`),
+			Check:  resource.TestCheckResourceAttr("phron_server.web", "ipv4_addresses.#", "0"),
 		},
 	)
 }
