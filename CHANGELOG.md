@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.40.1
+
+- Fix: a `phron_ipv4_address` created with a `reverse_dns` name and a `server_id` in the same apply failed with "Provider produced inconsistent result after apply", because the name the API set after the attach was not kept in the state. The address was held and attached; the next apply would have changed it in place. Use this version rather than 0.40.0.
+
 ## 0.40.0
 
 - New resource `phron_ipv4_address`: a public IPv4 address that a Workspace holds in one Location, billed for every hour it is held, attached or not. It takes `location` (replaces the address when changed), `workspace_id` (the default Workspace when left out, replaces it when changed) and `server_id`, which attaches, moves or detaches the address in place: the first address attached to a Server is its main IPv4, and the guest takes the change at its next DHCP renewal or a restart. `reverse_dns` sets the address's reverse DNS name (PTR record); `""` goes back to the generic name the provider gives it. It reports `address`, `is_main` and `state` (`held`, or `retired` while Phron keeps the address back). Destroying the resource detaches the address and deletes it, for good. `terraform import` takes the address's id.

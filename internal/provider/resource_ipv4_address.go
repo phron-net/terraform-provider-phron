@@ -125,14 +125,12 @@ func applyIPv4Address(m *ipv4AddressModel, a *phronv1.Ipv4Address) {
 	m.ReverseDNS = readIPv4ReverseDNS(m.ReverseDNS, a.GetReverseDns())
 }
 
-// readIPv4ReverseDNS is the reverse DNS value to keep in state. The API reports the generic name while none is set,
-// which Terraform cannot know before an apply, so a configured "" is kept as "": it asks for that generic name, and
-// a name set outside Terraform is seen only once the configuration names one again.
+// readIPv4ReverseDNS is the reverse DNS value to keep in state: the configured spelling when the API stores the same
+// name (a trailing dot, surrounding spaces, "" for none), else the name the API reports. A "" that Create or Update
+// saw only in an intermediate answer is replaced by the name the step then sets, so it never sticks.
 func readIPv4ReverseDNS(have types.String, reported string) types.String {
-	if !have.IsNull() && !have.IsUnknown() {
-		if have.ValueString() == "" || normalizeReverseDNS(have.ValueString()) == reported {
-			return have
-		}
+	if !have.IsNull() && !have.IsUnknown() && normalizeReverseDNS(have.ValueString()) == reported {
+		return have
 	}
 	return types.StringValue(reported)
 }

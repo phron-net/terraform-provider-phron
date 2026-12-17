@@ -42,7 +42,7 @@ func TestPlanApplyIPv4Address(t *testing.T) {
 				resource.TestCheckResourceAttr(ipv4Addr, "address", "203.0.113.1"),
 				resource.TestCheckResourceAttr(ipv4Addr, "is_main", "false"),
 				resource.TestCheckResourceAttr(ipv4Addr, "state", "held"),
-				resource.TestCheckResourceAttr(ipv4Addr, "reverse_dns", "static-203-0-113-1.ipv4.example.net"),
+				resource.TestCheckResourceAttr(ipv4Addr, "reverse_dns", ""),
 				resource.TestCheckNoResourceAttr(ipv4Addr, "server_id"),
 				resource.TestCheckResourceAttr("phron_server.web", "ipv4_addresses.#", "0"),
 			),
@@ -77,6 +77,20 @@ func TestPlanApplyIPv4Address(t *testing.T) {
 		resource.TestStep{
 			Config: ipv4ServerConfig(false, `  reverse_dns = "mail.example.com"`),
 			Check:  resource.TestCheckResourceAttr("phron_server.web", "ipv4_addresses.#", "0"),
+		},
+	)
+}
+
+// An address bought and attached in one create with a reverse DNS name keeps that name. The API answers the attach
+// with no name, and the name only once it is set, so the state must not keep the intermediate answer.
+func TestPlanApplyIPv4AddressNamedAtCreate(t *testing.T) {
+	unitTest(t, testAPI{Server: newFakeServerService()},
+		resource.TestStep{
+			Config: ipv4ServerConfig(true, `  reverse_dns = "mail.example.com"`),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(ipv4Addr, "reverse_dns", "mail.example.com"),
+				resource.TestCheckResourceAttr(ipv4Addr, "is_main", "true"),
+			),
 		},
 	)
 }

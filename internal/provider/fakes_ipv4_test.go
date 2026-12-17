@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"connectrpc.com/connect"
 
@@ -26,11 +25,6 @@ func (f *fakeIPv4s) init() {
 	}
 }
 
-// defaultRDNS is the generic name the provider gives an address while none is set.
-func defaultRDNS(address string) string {
-	return "static-" + strings.ReplaceAll(address, ".", "-") + ".ipv4.example.net"
-}
-
 // buyAddresses buys n addresses for a new Server of the fake and attaches them, the first one main. Callers hold f.mu.
 func (f *fakeServerService) buyAddresses(s *phronv1.Server, n int) {
 	f.ipv4.init()
@@ -49,7 +43,6 @@ func (f *fakeServerService) newAddress(location, workspace string) *phronv1.Ipv4
 		WorkspaceId: workspace,
 		Location:    location,
 		Address:     addr,
-		ReverseDns:  defaultRDNS(addr),
 		State:       phronv1.Ipv4AddressState_IPV4_ADDRESS_STATE_HELD,
 	}
 	f.ipv4.byID[a.GetId()] = a
@@ -194,10 +187,7 @@ func (f *fakeServerService) SetIpv4AddressReverseDns(_ context.Context, req *con
 	if err != nil {
 		return nil, err
 	}
-	if name := req.Msg.GetReverseDns(); name != "" {
-		a.ReverseDns = name
-	} else {
-		a.ReverseDns = defaultRDNS(a.GetAddress())
-	}
+	// As the live API answers: an address with no name reports none.
+	a.ReverseDns = req.Msg.GetReverseDns()
 	return connect.NewResponse(&phronv1.SetIpv4AddressReverseDnsResponse{Ipv4Address: a}), nil
 }
