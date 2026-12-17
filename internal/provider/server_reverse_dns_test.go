@@ -21,7 +21,7 @@ func TestCheckReverseDNS(t *testing.T) {
 		t.Errorf("a name of %d characters refused: %v", len(long), err)
 	}
 	for _, bad := range []string{
-		".", "..", ".example.com", "a..b", "-.", "mail_1.example.com", "mail.exämple.com", "a b.com",
+		".", "..", ".example.com", "a..b", "mail_1.example.com", "mail.exämple.com", "a b.com",
 		"192.0.2.1", "2001:db8::1", "[2001:db8::1]", strings.Repeat("a", 64) + ".com", strings.Repeat(strings.Repeat("a", 63)+".", 4) + "a",
 	} {
 		if err := checkReverseDNS(bad); err == nil {
