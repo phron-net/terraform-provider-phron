@@ -260,7 +260,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"user_data": schema.StringAttribute{
 				Optional:  true,
 				Sensitive: true,
-				Description: "User data: plain text of at most 65536 bytes. On a system that runs cloud-init (a platform Operating System, or a Custom Operating System with cloud_init) it runs once at first boot after the platform's own part, and its first line must be `#cloud-config`, `#!`, `#cloud-boothook` or `#include`; on a Custom Operating System without cloud_init it is handed to the system exactly as given (a Talos machine configuration, for one). " +
+				Description: "User data: plain text of at most 65536 bytes. On a system that runs cloud-init (a platform Operating System, or a Custom Operating System with cloud_init) it runs once at first boot after the platform's own part, and its first line must be `#cloud-config`, `#!`, `#cloud-boothook` or `#include`; on a Custom Operating System without cloud_init it is handed to the system exactly as given (a configuration document in the system's own format, for one). " +
 					"Never returned by the API, so it is kept from your configuration. Not a place for secrets: anyone who can read the guest's disk can read it. Changing it replaces the Server (cloud-init runs once per instance); setting it on an imported Server does not.",
 				PlanModifiers: []planmodifier.String{replaceUnlessImported()},
 			},
