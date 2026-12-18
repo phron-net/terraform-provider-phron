@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -76,6 +77,7 @@ type serverModel struct {
 	ScheduledDiskBackups    types.Bool   `tfsdk:"scheduled_disk_backups"`
 	IPv6ReverseDNS          types.String `tfsdk:"ipv6_reverse_dns"`
 	NewIPv4Addresses        types.Int64  `tfsdk:"new_ipv4_addresses"`
+	IPv4AddressIDs          types.List   `tfsdk:"ipv4_address_ids"`
 	IPv4Addresses           types.List   `tfsdk:"ipv4_addresses"`
 }
 
@@ -220,6 +222,13 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Validators: []validator.Int64{int64validator.Between(0, 8)},
 				Description: "How many new IPv4 Addresses to buy in the Server's location and attach to it at creation, from 0 to 8 (default 0). The first one becomes the Server's main IPv4. The Server is created with all of them or none: when one cannot be bought, the apply fails with the reason and nothing is created or billed. " +
 					"It is set at creation only: a change of it on an existing Server is refused when the plan is made, and never replaces the Server. The addresses are not managed by this resource after the create: destroying the Server detaches them and keeps them, billed as before. To manage an address's lifecycle, use phron_ipv4_address (import it by its id; the Server's ipv4_addresses lists the addresses).",
+			},
+			"ipv4_address_ids": schema.ListAttribute{
+				Optional:    true,
+				ElementType: types.StringType,
+				Validators:  []validator.List{listvalidator.SizeAtMost(8)},
+				Description: "The ids of IPv4 Addresses the Workspace already holds (phron_ipv4_address.id), in the Server's location and attached to no Server, to attach to the Server at creation, before the new_ipv4_addresses ones: the first is the Server's main IPv4, and at most eight in all with new_ipv4_addresses. The Server is created with all of them or none; a held address that another Server has, or that is retired or not the Workspace's, fails the apply. " +
+					"Set at creation only: a change of it on an existing Server is refused when the plan is made, and never replaces the Server. An address that its own phron_ipv4_address resource manages is attached by that resource's server_id instead, so do not name it here.",
 			},
 			"ipv4_addresses": schema.ListAttribute{
 				Computed:      true,
@@ -383,6 +392,7 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	}
 	planCommitmentChange(&resp.Diagnostics, &plan, &prior)
 	planIPv4Count(&resp.Diagnostics, &plan, &prior)
+	planIPv4AddressIDs(&resp.Diagnostics, &plan, &prior)
 	if !resp.Diagnostics.HasError() {
 		r.planLiteResize(ctx, &resp.Diagnostics, &plan, &prior)
 	}
@@ -489,6 +499,22 @@ func planIPv4Count(diags *diag.Diagnostics, plan, prior *serverModel) {
 			prior.NewIPv4Addresses.ValueInt64(), plan.NewIPv4Addresses.ValueInt64(), prior.NewIPv4Addresses.ValueInt64()))
 }
 
+// planIPv4AddressIDs refuses a change of ipv4_address_ids on an existing Server, as planIPv4Count does: the held addresses are attached
+// by the create. A Server made without them (or imported) has none, so naming none is no change.
+func planIPv4AddressIDs(diags *diag.Diagnostics, plan, prior *serverModel) {
+	if plan.IPv4AddressIDs.IsUnknown() || prior.IPv4AddressIDs.IsUnknown() {
+		return
+	}
+	if len(plan.IPv4AddressIDs.Elements()) == 0 && len(prior.IPv4AddressIDs.Elements()) == 0 {
+		return
+	}
+	if plan.IPv4AddressIDs.Equal(prior.IPv4AddressIDs) {
+		return
+	}
+	diags.AddAttributeError(path.Root("ipv4_address_ids"), "IPv4 Address ids are set at creation only",
+		"The held IPv4 Addresses of a Server are attached when it is created. Changing ipv4_address_ids on an existing Server is refused and does not replace the Server. To attach an address to this Server, set its phron_ipv4_address resource's server_id instead.")
+}
+
 // getServer reads one Server.
 func getServer(ctx context.Context, c *Clients, id string) (*phronv1.Server, error) {
 	res, err := c.Server.GetServer(ctx, connect.NewRequest(&phronv1.GetServerRequest{ServerId: id}))
@@ -550,6 +576,12 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 	if err != nil {
 		return err
 	}
+	var held []string
+	if !m.IPv4AddressIDs.IsNull() && !m.IPv4AddressIDs.IsUnknown() {
+		if d := m.IPv4AddressIDs.ElementsAs(ctx, &held, false); d.HasError() {
+			return fmt.Errorf("reading ipv4_address_ids: %s", d.Errors()[0].Detail())
+		}
+	}
 	var media []string
 	if !m.InstallMediaIDs.IsNull() && !m.InstallMediaIDs.IsUnknown() {
 		if d := m.InstallMediaIDs.ElementsAs(ctx, &media, false); d.HasError() {
@@ -586,6 +618,7 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 		Firmware:                firmwareToProto(m.Firmware.ValueString()),
 		Commitment:              choice,
 		NewIpv4Addresses:        int32(m.NewIPv4Addresses.ValueInt64()),
+		Ipv4AddressIds:          held,
 	}
 	if !m.TPM.IsNull() && !m.TPM.IsUnknown() {
 		tpm := m.TPM.ValueBool()

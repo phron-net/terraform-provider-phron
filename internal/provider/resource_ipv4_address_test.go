@@ -117,6 +117,27 @@ func TestPlanApplyServerNewIPv4Addresses(t *testing.T) {
 	)
 }
 
+// A Server is created with the held addresses it names (ipv4_address_ids), and naming others on it later is refused when the
+// plan is made, as new_ipv4_addresses is (ticket 25).
+func TestPlanApplyServerHeldIPv4AddressIDs(t *testing.T) {
+	const web = "phron_server.web"
+	const first = "0198a1b2-0000-7000-8000-000000000001"
+	unitTest(t, testAPI{Server: newFakeServerService()},
+		resource.TestStep{
+			Config: serverConfig(serverSizeHCL + "  ipv4_address_ids = [\"" + first + "\"]"),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(web, "ipv4_address_ids.#", "1"),
+				resource.TestCheckResourceAttr(web, "ipv4_address_ids.0", first),
+			),
+		},
+		resource.TestStep{
+			Config:      serverConfig(serverSizeHCL + "  ipv4_address_ids = [\"0198a1b2-0000-7000-8000-000000000002\"]"),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`IPv4 Address ids are set at creation only`),
+		},
+	)
+}
+
 // A Server with no addresses has an empty ipv4_addresses, and new_ipv4_addresses takes 0 to 8.
 func TestPlanApplyServerNewIPv4AddressesRange(t *testing.T) {
 	unitTest(t, testAPI{Server: newFakeServerService()},
