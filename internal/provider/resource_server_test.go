@@ -28,6 +28,7 @@ type fakeServerService struct {
 	refuseCreate error // answer every CreateServer call with this error, as a Workspace's refusal does
 	failBuild    bool
 	lastCreate   *phronv1.CreateServerRequest
+	deleteIPv4   map[string]bool // each deleted Server: whether its DeleteServer asked to delete its IPv4 Addresses
 
 	resizes       []*phronv1.ResizeServerRequest
 	seriesChanges int
@@ -60,7 +61,7 @@ func createdUplink(asked phronv1.ServerUplink, noRoom bool) phronv1.ServerUplink
 }
 
 func newFakeServerService() *fakeServerService {
-	return &fakeServerService{servers: map[string]*phronv1.Server{}, byRequest: map[string]string{}, gets: map[string]int{}}
+	return &fakeServerService{servers: map[string]*phronv1.Server{}, byRequest: map[string]string{}, gets: map[string]int{}, deleteIPv4: map[string]bool{}}
 }
 
 func (f *fakeServerService) CreateServer(_ context.Context, req *connect.Request[phronv1.CreateServerRequest]) (*connect.Response[phronv1.CreateServerResponse], error) {
@@ -274,6 +275,7 @@ func (f *fakeServerService) DeleteServer(_ context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeNotFound, errFake)
 	}
 	s.State = phronv1.ServerState_SERVER_STATE_DELETING
+	f.deleteIPv4[s.Id] = req.Msg.GetDeleteIpv4Addresses()
 	f.gets[s.Id] = 0
 	return connect.NewResponse(&phronv1.DeleteServerResponse{Server: s}), nil
 }
@@ -436,10 +438,13 @@ func TestServerLifecycle(t *testing.T) {
 
 	// Delete waits until the Server is gone; a second delete is not an error,
 	// and a read then reports it gone (NotFound removes it from state).
-	if err := r.doDelete(ctx, "srv-1"); err != nil {
+	if err := r.doDelete(ctx, "srv-1", true); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	if err := r.doDelete(ctx, "srv-1"); err != nil {
+	if !fake.deleteIPv4["srv-1"] {
+		t.Fatal("the destroy did not ask to delete the Server's IPv4 Addresses")
+	}
+	if err := r.doDelete(ctx, "srv-1", false); err != nil {
 		t.Fatalf("second delete: %v", err)
 	}
 	gone, err = r.doRead(ctx, &read)
