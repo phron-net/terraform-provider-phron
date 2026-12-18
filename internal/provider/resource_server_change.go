@@ -342,8 +342,7 @@ func serverSettled(s *phronv1.Server) bool {
 // checkSeriesChange quotes the series change to target at the configured size and fails, before anything
 // changes, when the API's answer is not what the configuration asks for: the series cannot sell the Server, it
 // sells the vCPUs with other memory or disk than the configured (another series sells other figures; the error
-// names them so the configuration can be set to them), or the change would remove the /64 the configuration
-// asks for.
+// names them so the configuration can be set to them).
 func (r *serverResource) checkSeriesChange(ctx context.Context, id, target string, size *phronv1.ServerSize) error {
 	res, err := r.clients.Server.QuoteServerSeriesChange(ctx, connect.NewRequest(&phronv1.QuoteServerSeriesChangeRequest{ServerId: id, Size: size}))
 	if err != nil {
