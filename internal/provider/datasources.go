@@ -398,7 +398,7 @@ func (d *storageOverviewDataSource) Read(ctx context.Context, req datasource.Rea
 	}
 	o := res.Msg
 	m.ID = types.StringValue(o.GetWorkspaceId())
-	m.State = types.StringValue(enumWord("STORAGE_TENANT_STATE_", o.GetState().String()))
+	m.State = types.StringValue(enumWord("STORAGE_STATE_", o.GetState().String()))
 	m.EndpointURL = types.StringValue(o.GetEndpointUrl())
 	m.Region = types.StringValue(o.GetRegion())
 	m.BucketNamePrefix = types.StringValue(o.GetBucketNamePrefix())

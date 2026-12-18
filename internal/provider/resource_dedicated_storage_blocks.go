@@ -148,7 +148,7 @@ func (r *dedicatedStorageBlocksResource) Read(ctx context.Context, req resource.
 		return
 	}
 	h, err := findHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.DedicatedStorageID.ValueString())
-	if isNotFound(err) || (err == nil && (h == nil || h.GetState() == phronv1.StorageTenantState_STORAGE_TENANT_STATE_DELETING)) {
+	if isNotFound(err) || (err == nil && (h == nil || h.GetState() == phronv1.StorageState_STORAGE_STATE_DELETING)) {
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -180,7 +180,7 @@ func (r *dedicatedStorageBlocksResource) Delete(ctx context.Context, req resourc
 		return
 	}
 	h, err := findHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.DedicatedStorageID.ValueString())
-	if err == nil && h != nil && h.GetState() != phronv1.StorageTenantState_STORAGE_TENANT_STATE_DELETING {
+	if err == nil && h != nil && h.GetState() != phronv1.StorageState_STORAGE_STATE_DELETING {
 		resp.Diagnostics.AddWarning(
 			"The bought blocks stay with the dedicated storage",
 			fmt.Sprintf("The API has no call that returns a block, so the blocks this resource bought stay with the dedicated storage %s and are billed until the storage is deleted. Terraform has only forgotten the purchase.", m.DedicatedStorageID.ValueString()),

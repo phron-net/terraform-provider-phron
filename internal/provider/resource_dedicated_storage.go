@@ -151,7 +151,7 @@ func (m *dedicatedStorageModel) fromHive(h *phronv1.DedicatedHive) {
 	m.Location = types.StringValue(h.GetLocation())
 	m.Region = types.StringValue(h.GetRegion())
 	m.EndpointURL = types.StringValue(h.GetEndpointUrl())
-	m.State = types.StringValue(enumWord("STORAGE_TENANT_STATE_", h.GetState().String()))
+	m.State = types.StringValue(enumWord("STORAGE_STATE_", h.GetState().String()))
 	m.ReservedBytes = types.Int64Value(h.GetReservedBytes())
 	m.Blocks = types.Int64Value(int64(h.GetBlocks()))
 	m.CreatedAt = types.StringValue(rfc3339(h.GetCreatedAt()))
@@ -202,9 +202,9 @@ func getHive(ctx context.Context, c *Clients, workspaceID, id string) (*phronv1.
 // provisioning. A failed storage ends the wait with an error.
 func hiveUsable(h *phronv1.DedicatedHive) (bool, error) {
 	switch h.GetState() {
-	case phronv1.StorageTenantState_STORAGE_TENANT_STATE_PROVISIONING:
+	case phronv1.StorageState_STORAGE_STATE_PROVISIONING:
 		return false, nil
-	case phronv1.StorageTenantState_STORAGE_TENANT_STATE_FAILED:
+	case phronv1.StorageState_STORAGE_STATE_FAILED:
 		return false, fmt.Errorf("the dedicated storage %s is in the failed state; destroy it and create a new one", h.GetId())
 	}
 	return true, nil
@@ -263,7 +263,7 @@ func (r *dedicatedStorageResource) Read(ctx context.Context, req resource.ReadRe
 		return
 	}
 	h, err := findHive(ctx, r.clients, m.WorkspaceID.ValueString(), m.ID.ValueString())
-	if isNotFound(err) || (err == nil && (h == nil || h.GetState() == phronv1.StorageTenantState_STORAGE_TENANT_STATE_DELETING)) {
+	if isNotFound(err) || (err == nil && (h == nil || h.GetState() == phronv1.StorageState_STORAGE_STATE_DELETING)) {
 		resp.State.RemoveResource(ctx)
 		return
 	}
