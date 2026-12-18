@@ -163,10 +163,6 @@ func (f *fakeServerService) ResizeServer(_ context.Context, req *connect.Request
 	if !ok {
 		return nil, connect.NewError(connect.CodeNotFound, errFake)
 	}
-	below := req.Msg.GetSize().GetVcpus() < fakeOwnPrefixMinVCPUs
-	if req.Msg.GetOwnPrefix() && below {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("own_prefix: the series offers an own /64 from 4 vCPUs on"))
-	}
 	wants10G := req.Msg.GetUplink() == phronv1.ServerUplink_SERVER_UPLINK_10_GBPS_SHARED
 	if wants10G && f.resizeExhausted {
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("no 10 Gbps room in this Location"))
@@ -187,11 +183,6 @@ func (f *fakeServerService) ResizeServer(_ context.Context, req *connect.Request
 	if u := req.Msg.GetUplink(); u != phronv1.ServerUplink_SERVER_UPLINK_UNSPECIFIED && !(wants10G && f.uplinkNoRoom) {
 		s.Uplink = u
 	}
-	if req.Msg.OwnPrefix == nil && s.OwnPrefix && below {
-		// Absent own_prefix below the threshold removes a bought /64.
-		s.OwnPrefix = false
-		s.Ipv6Prefix, s.SshAddress = "2001:db8:3::100/120", "2001:db8:3::102"
-	}
 	if req.Msg.OwnPrefix != nil {
 		s.OwnPrefix = req.Msg.GetOwnPrefix()
 		if s.OwnPrefix {
@@ -203,21 +194,12 @@ func (f *fakeServerService) ResizeServer(_ context.Context, req *connect.Request
 	return connect.NewResponse(&phronv1.ResizeServerResponse{Server: s, CommitmentOrder: order}), nil
 }
 
-// fakeOwnPrefixMinVCPUs is the series threshold of the fake API: ResizeServer
-// answers like the real one, so a size below it removes a bought /64 when
-// own_prefix is absent and is refused when it is true.
-const fakeOwnPrefixMinVCPUs = 4
-
 func (f *fakeServerService) QuoteServerSeriesChange(_ context.Context, req *connect.Request[phronv1.QuoteServerSeriesChangeRequest]) (*connect.Response[phronv1.QuoteServerSeriesChangeResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s, ok := f.servers[req.Msg.GetServerId()]
 	if !ok {
 		return nil, connect.NewError(connect.CodeNotFound, errFake)
-	}
-	vcpus := s.GetSize().GetVcpus()
-	if req.Msg.Size != nil {
-		vcpus = req.Msg.GetSize().GetVcpus()
 	}
 	// The target series sells what was asked, unless the test sets what it sells.
 	target := s.GetSize()
@@ -227,7 +209,7 @@ func (f *fakeServerService) QuoteServerSeriesChange(_ context.Context, req *conn
 	if f.seriesSells != nil {
 		target = f.seriesSells
 	}
-	opt := &phronv1.ServerSeriesChangeOption{Series: &phronv1.ServerSeries{Code: "A-RPH"}, AllowsTier: true, HasRoom: true, OwnPrefixRemoved: s.GetOwnPrefix() && vcpus < fakeOwnPrefixMinVCPUs, TargetSize: target}
+	opt := &phronv1.ServerSeriesChangeOption{Series: &phronv1.ServerSeries{Code: "A-RPH"}, AllowsTier: true, HasRoom: true, TargetSize: target}
 	if f.seriesCannotSell != "" {
 		opt.TargetSize, opt.HasRoom, opt.NoRoomReason = nil, false, f.seriesCannotSell
 	}
@@ -520,10 +502,10 @@ func TestTierMapping(t *testing.T) {
 	}
 }
 
-// A configuration that keeps own_prefix = true while the size shrinks below the
-// series' threshold must fail with the API's problem, never end with a Server
-// that silently lost its /64 (a perpetual diff) or with a quiet flip to false.
-func TestServerShrinkBelowThresholdWithOwnPrefixIsRefused(t *testing.T) {
+// A shrink with own_prefix = true keeps the bought /64 at any size: the Server
+// goes down to the new size with the same address, and own_prefix = false is
+// the only thing that gives the /64 up.
+func TestServerShrinkKeepsOwnPrefix(t *testing.T) {
 	ctx := context.Background()
 	fake := newFakeServerService()
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
@@ -540,18 +522,15 @@ func TestServerShrinkBelowThresholdWithOwnPrefixIsRefused(t *testing.T) {
 
 	shrink := owned
 	shrink.VCPUs = types.Int64Value(2)
-	err := r.doUpdate(ctx, &shrink, &owned, &diag.Diagnostics{})
-	if err == nil {
-		t.Fatal("shrinking below the threshold with own_prefix = true must fail")
+	if err := r.doUpdate(ctx, &shrink, &owned, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("shrink with own_prefix = true: %v", err)
 	}
-	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(describe(err), "own_prefix") {
-		t.Fatalf("want the API's own_prefix problem, got %q", describe(err))
-	}
-	if got := fake.servers["srv-1"]; !got.GetOwnPrefix() || got.GetSize().GetVcpus() != 8 {
-		t.Fatalf("a refused shrink changed the Server: %+v", got)
+	got := fake.servers["srv-1"]
+	if !got.GetOwnPrefix() || got.GetSize().GetVcpus() != 2 || got.GetIpv6Prefix() != "2001:db8:2::/64" {
+		t.Fatalf("the shrink did not keep the /64 at the new size: %+v", got)
 	}
 	last := fake.resizes[len(fake.resizes)-1]
-	if last.OwnPrefix == nil {
+	if last.OwnPrefix == nil || !last.GetOwnPrefix() {
 		t.Fatal("own_prefix = true was not sent on the shrink")
 	}
 
@@ -566,7 +545,7 @@ func TestServerShrinkBelowThresholdWithOwnPrefixIsRefused(t *testing.T) {
 	}
 }
 
-func TestServerSeriesChangeBelowThresholdWithOwnPrefixIsRefused(t *testing.T) {
+func TestServerSeriesChangeKeepsOwnPrefix(t *testing.T) {
 	ctx := context.Background()
 	fake := newFakeServerService()
 	r := &serverResource{clients: newTestClients(t, fake, nil)}
@@ -581,12 +560,11 @@ func TestServerSeriesChangeBelowThresholdWithOwnPrefixIsRefused(t *testing.T) {
 	plan := *m
 	plan.SeriesCode = types.StringValue("A-RPH")
 	plan.VCPUs = types.Int64Value(2)
-	err := r.doUpdate(ctx, &plan, m, &diag.Diagnostics{})
-	if err == nil || !strings.Contains(describe(err), "own_prefix") {
-		t.Fatalf("want the own_prefix refusal, got %v", err)
+	if err := r.doUpdate(ctx, &plan, m, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("series change with own_prefix = true: %v", err)
 	}
-	if fake.seriesChanges != 0 || !fake.servers["srv-1"].GetOwnPrefix() {
-		t.Fatalf("the Server was moved or lost its /64 (series changes: %d)", fake.seriesChanges)
+	if fake.seriesChanges != 1 || !fake.servers["srv-1"].GetOwnPrefix() {
+		t.Fatalf("the Server did not move keeping its /64 (series changes: %d)", fake.seriesChanges)
 	}
 }
 

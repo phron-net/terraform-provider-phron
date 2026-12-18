@@ -186,9 +186,9 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Optional: true,
 				Computed: true,
 				Default:  booldefault.StaticBool(false),
-				Description: "Buy the Server its own IPv6 /64, billed hourly on top of the Server's size (see own_prefix_hourly_price of the phron_server_quote data source), instead of the free /120 block of addresses every Server has otherwise. Only sizes from the Server series' threshold on may buy one (phron_server_quote answers own_prefix_eligible); the API refuses the create or resize otherwise. " +
+				Description: "Buy the Server its own IPv6 /64, billed hourly on top of the Server's size (see own_prefix_hourly_price of the phron_server_quote data source), instead of the free /120 block of addresses every Server has otherwise. Every size may buy one where the currency has a rate for it (phron_server_quote answers own_prefix_eligible); the API refuses the create or resize otherwise. " +
 					"Changing it later is an in-place update through ResizeServer, and it changes the Server's IPv6 address (ipv6_prefix and ssh_address) and restarts a running Server: the address you had stops working, so update DNS records and firewall rules that name it. " +
-					"A size below the series' threshold has no own /64: with own_prefix false or left out, a resize or series change to such a size removes a bought /64 (the Server then gets a /120 block, again with a new address). With own_prefix = true such a size is refused: the apply fails before anything changes with invalid_argument and the API's sentence (\"An own IPv6 /64 needs at least N Shared vCPUs in the I-SPR series.\"), and the Server keeps its /64 and its size. Set this to false to give the /64 up deliberately.",
+					"Left out or false, the attribute gives a bought /64 up at the next apply (the default is false): the Server then gets a /120 block, again with a new address. A resize or series change never removes a bought /64 by itself.",
 			},
 			"uplink": schema.StringAttribute{
 				Optional: true,

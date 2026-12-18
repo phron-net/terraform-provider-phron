@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.41.0
+
+- Every Server may buy its own IPv6 /64 (`own_prefix = true`) at any size, on demand: the vCPU threshold is gone. `phron_server_quote` answers `own_prefix_eligible` true wherever the currency has a rate for an own /64. A Server below the old threshold can now buy one, and a resize or series change no longer removes a bought /64: it keeps it until `own_prefix` is `false`, which gives it up (the Server then gets a /120 block, with a new address). The apply no longer refuses a shrink or a series change that keeps `own_prefix = true`.
+
 ## 0.40.2
 
 - The `reverse_dns` description of `phron_ipv4_address` says that, while no name is set, the API reports none, so the attribute is empty and the provider's default name applies: "Leave it out, or set it to \"\", for no name: the provider's default name applies." It no longer says the address keeps a generic name. No behaviour change.
