@@ -9,6 +9,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -34,6 +36,7 @@ type ipv4AddressModel struct {
 	ID          types.String `tfsdk:"id"`
 	Location    types.String `tfsdk:"location"`
 	WorkspaceID types.String `tfsdk:"workspace_id"`
+	Fresh       types.Bool   `tfsdk:"fresh"`
 	ServerID    types.String `tfsdk:"server_id"`
 	ReverseDNS  types.String `tfsdk:"reverse_dns"`
 	Address     types.String `tfsdk:"address"`
@@ -69,6 +72,14 @@ func (r *ipv4AddressResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Validators:    []validator.String{stringvalidator.LengthAtLeast(1)},
 				Description:   "The Workspace that holds the address, for good. Leave it out for the Organization's default Workspace. The address attaches only to a Server of this Workspace. Changing it replaces the address.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
+			},
+			"fresh": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
+				Description: "Ask for a fresh address instead of the one the Workspace's Organization would get back first (its most recently deleted address in the Location, see the Recently deleted list of the IPv4 page). " +
+					"The fresh address costs the one-time switch fee, once, and the one given up leaves the Organization's pool for good. With nothing to give up the address is a plain purchase and costs nothing. Set at creation only: changing it replaces the address, which is bought again.",
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.RequiresReplace()},
 			},
 			"server_id": schema.StringAttribute{
 				Optional:   true,
@@ -207,6 +218,7 @@ func (r *ipv4AddressResource) Create(ctx context.Context, req resource.CreateReq
 			Location:    m.Location.ValueString(),
 			WorkspaceId: m.WorkspaceID.ValueString(),
 			RequestId:   requestID,
+			Fresh:       m.Fresh.ValueBool(),
 		}))
 		if err != nil {
 			return err

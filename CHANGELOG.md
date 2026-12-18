@@ -2,6 +2,7 @@
 
 ## 0.42.0
 
+- `phron_ipv4_address` takes `fresh` (default `false`, set at creation): a purchase that asks for a fresh address instead of the one the Organization's pool gives back first, at the one-time switch fee (owner, 2026-12-18; console ticket 26). Requires `github.com/phron-net/api` with `CreateIpv4AddressRequest.fresh` and `ListIpv4AddressesResponse.recently_deleted`.
 - `phron_server` takes `ipv4_address_ids` (List of String, default empty): the ids of IPv4 Addresses the Workspace already holds (`phron_ipv4_address.id`), in the Server's location and attached to no Server, attached at creation before the `new_ipv4_addresses` ones; the first is the main IPv4, eight at most in all. The Server is created with all of them or none. It is set at creation only: a change on an existing Server is refused when the plan is made, as `new_ipv4_addresses` is. Requires `github.com/phron-net/api` with `CreateServerRequest.ipv4_address_ids` (ZonHoren/protos, console ticket 25); the release that takes it is cut after that API version is published.
 ## 0.41.1
 
