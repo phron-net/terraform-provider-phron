@@ -27,7 +27,7 @@ resource "phron_ipv4_address" "mail" {
 
 ### Required
 
-- `fresh` (Boolean) Ask for a fresh address instead of the one the Workspace's Organization would get back first (its most recently deleted address in the Location, see the Recently deleted list of the IPv4 page). The fresh address costs the one-time switch fee, once, and the one given up leaves the Organization's pool for good. With nothing to give up the address is a plain purchase and costs nothing. Set at creation only: changing it replaces the address, which is bought again. Defaults to `false`.
+- `fresh` (Boolean) Ask for a fresh address instead of the one the Workspace's Organization would get back first (its most recently deleted address in the Location, see the Recently deleted list of the IPv4 page). The fresh address costs the one-time switch fee, once, and the one given up leaves the Organization's pool for good. With nothing to give up the address is a plain purchase and costs nothing. Set at creation only: changing it replaces the address, which is bought again.
 - `location` (String) The Location id the address is bought in, for good, for example "fsn1" or "hel1" (see the phron_locations data source). Only Servers of this Location can take the address. Changing it replaces the address.
 
 ### Optional
