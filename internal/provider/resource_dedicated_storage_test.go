@@ -46,7 +46,7 @@ func (f *fakeDedicatedService) ListDedicatedHives(_ context.Context, _ *connect.
 		h := &phronv1.DedicatedHive{Id: f.hive.GetId(), State: f.hive.GetState(), ReservedBytes: f.hive.GetReservedBytes(), Blocks: f.hive.GetBlocks()}
 		if f.growingPolls > 0 {
 			f.growingPolls--
-			h.State = phronv1.StorageTenantState_STORAGE_TENANT_STATE_PROVISIONING
+			h.State = phronv1.StorageState_STORAGE_STATE_PROVISIONING
 		}
 		out.Hives = append(out.Hives, h)
 	}
@@ -61,7 +61,7 @@ func (f *fakeDedicatedService) BuyDedicatedHiveBlocks(_ context.Context, req *co
 	f.hive.Blocks += req.Msg.GetBlockCount()
 	f.hive.ReservedBytes += int64(req.Msg.GetBlockCount()) * 1000
 	return connect.NewResponse(&phronv1.BuyDedicatedHiveBlocksResponse{Hive: &phronv1.DedicatedHive{
-		Id: f.hive.GetId(), State: phronv1.StorageTenantState_STORAGE_TENANT_STATE_PROVISIONING, ReservedBytes: f.hive.GetReservedBytes(), Blocks: f.hive.GetBlocks(),
+		Id: f.hive.GetId(), State: phronv1.StorageState_STORAGE_STATE_PROVISIONING, ReservedBytes: f.hive.GetReservedBytes(), Blocks: f.hive.GetBlocks(),
 	}}), nil
 }
 
@@ -111,7 +111,7 @@ func TestDedicatedStorageCreateSendsTheBlock(t *testing.T) {
 func TestDedicatedStorageReadsTheReservedSpace(t *testing.T) {
 	var m dedicatedStorageModel
 	m.fromHive(&phronv1.DedicatedHive{
-		Id: "ds-1", State: phronv1.StorageTenantState_STORAGE_TENANT_STATE_ACTIVE, ReservedBytes: 5_000_000_000_000, Blocks: 3,
+		Id: "ds-1", State: phronv1.StorageState_STORAGE_STATE_ACTIVE, ReservedBytes: 5_000_000_000_000, Blocks: 3,
 	})
 	if m.ReservedBytes.ValueInt64() != 5_000_000_000_000 || m.Blocks.ValueInt64() != 3 || m.State.ValueString() != "active" {
 		t.Fatalf("reserved_bytes = %v, blocks = %v, state = %v", m.ReservedBytes, m.Blocks, m.State)
@@ -127,7 +127,7 @@ func newBlocksModel(count int64) *dedicatedStorageBlocksModel {
 
 func TestDedicatedStorageBlocksBuyAndWait(t *testing.T) {
 	ctx := context.Background()
-	fake := &fakeDedicatedService{hive: &phronv1.DedicatedHive{Id: "ds-1", State: phronv1.StorageTenantState_STORAGE_TENANT_STATE_ACTIVE, ReservedBytes: 1000, Blocks: 1}}
+	fake := &fakeDedicatedService{hive: &phronv1.DedicatedHive{Id: "ds-1", State: phronv1.StorageState_STORAGE_STATE_ACTIVE, ReservedBytes: 1000, Blocks: 1}}
 	r := &dedicatedStorageBlocksResource{clients: newTestClients(t, nil, fake)}
 
 	m := newBlocksModel(3)
@@ -163,7 +163,7 @@ func TestDedicatedStorageBlocksWaitFailures(t *testing.T) {
 	if err := r.waitUsable(ctx, m); err == nil {
 		t.Fatal("a storage that is gone must fail the wait")
 	}
-	fake.hive = &phronv1.DedicatedHive{Id: "ds-1", State: phronv1.StorageTenantState_STORAGE_TENANT_STATE_FAILED}
+	fake.hive = &phronv1.DedicatedHive{Id: "ds-1", State: phronv1.StorageState_STORAGE_STATE_FAILED}
 	if err := r.waitUsable(ctx, m); err == nil {
 		t.Fatal("a storage in the failed state must fail the wait")
 	}

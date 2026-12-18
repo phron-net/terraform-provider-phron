@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.41.2
+
+- Requires `github.com/phron-net/api` v0.97.0, where the Object Storage state enum is named `StorageState` (its values `STORAGE_STATE_*`). The `state` attribute of `phron_storage_overview` and `phron_dedicated_storage` keeps its words (`active`, `provisioning`, `not_created`, and the rest). No behaviour change.
+
 ## 0.41.1
 
 - The descriptions of `phron_server`'s `user_data` and `phron_custom_operating_system`'s `cloud_init` no longer give a named operating system as the example of a system without cloud-init; they say a system with its own configuration agent, and a configuration document in the system's own format. No behaviour change.

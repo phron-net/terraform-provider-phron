@@ -141,7 +141,7 @@ func (r *storageBucketResource) doCreate(ctx context.Context, m *storageBucketMo
 		if err != nil {
 			return false, err
 		}
-		if res.Msg.GetState() == phronv1.StorageTenantState_STORAGE_TENANT_STATE_FAILED {
+		if res.Msg.GetState() == phronv1.StorageState_STORAGE_STATE_FAILED {
 			return false, fmt.Errorf("the storage could not be prepared")
 		}
 		bucket = res.Msg.GetBucket()

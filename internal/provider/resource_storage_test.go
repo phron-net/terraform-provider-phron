@@ -42,7 +42,7 @@ func (f *fakeStorageService) CreateStorageBucket(_ context.Context, req *connect
 	if !f.tenantReady {
 		// The first call prepares the storage and answers with no bucket.
 		f.tenantReady = true
-		return connect.NewResponse(&phronv1.CreateStorageBucketResponse{State: phronv1.StorageTenantState_STORAGE_TENANT_STATE_PROVISIONING}), nil
+		return connect.NewResponse(&phronv1.CreateStorageBucketResponse{State: phronv1.StorageState_STORAGE_STATE_PROVISIONING}), nil
 	}
 	m := req.Msg
 	name := fakePrefix + m.GetName()
@@ -53,7 +53,7 @@ func (f *fakeStorageService) CreateStorageBucket(_ context.Context, req *connect
 	}
 	b.LimitBytes = m.LimitBytes
 	b.ObjectLock = m.GetObjectLock()
-	return connect.NewResponse(&phronv1.CreateStorageBucketResponse{Bucket: b, State: phronv1.StorageTenantState_STORAGE_TENANT_STATE_ACTIVE}), nil
+	return connect.NewResponse(&phronv1.CreateStorageBucketResponse{Bucket: b, State: phronv1.StorageState_STORAGE_STATE_ACTIVE}), nil
 }
 
 func (f *fakeStorageService) ListStorageBuckets(_ context.Context, _ *connect.Request[phronv1.ListStorageBucketsRequest]) (*connect.Response[phronv1.ListStorageBucketsResponse], error) {
