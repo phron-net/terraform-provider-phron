@@ -118,7 +118,7 @@ func TestPlanApplyServerNewIPv4Addresses(t *testing.T) {
 }
 
 // A Server is created with the held addresses it names (ipv4_address_ids), and naming others on it later is refused when the
-// plan is made, as new_ipv4_addresses is (ticket 25).
+// plan is made, as new_ipv4_addresses is.
 func TestPlanApplyServerHeldIPv4AddressIDs(t *testing.T) {
 	const web = "phron_server.web"
 	const first = "0198a1b2-0000-7000-8000-000000000001"

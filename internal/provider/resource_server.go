@@ -78,6 +78,7 @@ type serverModel struct {
 	IPv6ReverseDNS          types.String `tfsdk:"ipv6_reverse_dns"`
 	NewIPv4Addresses        types.Int64  `tfsdk:"new_ipv4_addresses"`
 	IPv4AddressIDs          types.List   `tfsdk:"ipv4_address_ids"`
+	DeleteIPv4Addresses     types.Bool   `tfsdk:"delete_ipv4_addresses"`
 	IPv4Addresses           types.List   `tfsdk:"ipv4_addresses"`
 }
 
@@ -229,6 +230,16 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Validators:  []validator.List{listvalidator.SizeAtMost(8)},
 				Description: "The ids of IPv4 Addresses the Workspace already holds (phron_ipv4_address.id), in the Server's location and attached to no Server, to attach to the Server at creation, before the new_ipv4_addresses ones: the first is the Server's main IPv4, and at most eight in all with new_ipv4_addresses. The Server is created with all of them or none; a held address that another Server has, or that is retired or not the Workspace's, fails the apply. " +
 					"Set at creation only: a change of it on an existing Server is refused when the plan is made, and never replaces the Server. An address that its own phron_ipv4_address resource manages is attached by that resource's server_id instead, so do not name it here.",
+			},
+			"delete_ipv4_addresses": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
+				Description: "Whether destroying the Server also deletes the IPv4 Addresses attached to it, those bought with new_ipv4_addresses included. " +
+					"The default, false, keeps them: they are detached and stay held and billed until deleted (an address bought with new_ipv4_addresses has no resource of its own, so nothing in the configuration deletes it later). " +
+					"A deleted address comes back to your organization on its next IPv4 purchase in the same location for ten days. " +
+					"The destroy reads this value from the state, so set it and apply first (that apply changes nothing in Phron), then destroy. " +
+					"An address that its own phron_ipv4_address resource manages should be destroyed by that resource instead.",
 			},
 			"ipv4_addresses": schema.ListAttribute{
 				Computed:      true,
@@ -693,6 +704,10 @@ func (r *serverResource) doRead(ctx context.Context, m *serverModel) (gone bool,
 		return true, nil
 	}
 	applyServer(ctx, m, s, true)
+	// An imported Server has no delete_ipv4_addresses in the state: its destroy keeps the default, which keeps the addresses.
+	if m.DeleteIPv4Addresses.IsNull() {
+		m.DeleteIPv4Addresses = types.BoolValue(false)
+	}
 	return false, nil
 }
 
@@ -870,10 +885,10 @@ func installMediaIDsOf(ctx context.Context, list types.List) ([]string, error) {
 }
 
 // doDelete deletes the Server and waits until it is gone.
-func (r *serverResource) doDelete(ctx context.Context, id string) error {
+func (r *serverResource) doDelete(ctx context.Context, id string, deleteIPv4 bool) error {
 	return deleteUntilGone(ctx, "the server to be deleted", serverTimeout,
 		func(ctx context.Context) error {
-			_, err := r.clients.Server.DeleteServer(ctx, connect.NewRequest(&phronv1.DeleteServerRequest{ServerId: id}))
+			_, err := r.clients.Server.DeleteServer(ctx, connect.NewRequest(&phronv1.DeleteServerRequest{ServerId: id, DeleteIpv4Addresses: deleteIPv4}))
 			return err
 		},
 		func(ctx context.Context) (*phronv1.Server, error) { return getServer(ctx, r.clients, id) },
@@ -888,7 +903,7 @@ func (r *serverResource) Delete(ctx context.Context, req resource.DeleteRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.doDelete(ctx, m.ID.ValueString()); err != nil {
+	if err := r.doDelete(ctx, m.ID.ValueString(), m.DeleteIPv4Addresses.ValueBool()); err != nil {
 		addErr(&resp.Diagnostics, "Deleting the Server failed", err)
 	}
 }

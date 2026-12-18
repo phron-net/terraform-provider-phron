@@ -2,8 +2,11 @@
 
 ## 0.42.0
 
-- `phron_ipv4_address` takes `fresh` (default `false`, set at creation): a purchase that asks for a fresh address instead of the one the Organization's pool gives back first, at the one-time switch fee (owner, 2026-12-18; console ticket 26). Requires `github.com/phron-net/api` with `CreateIpv4AddressRequest.fresh` and `ListIpv4AddressesResponse.recently_deleted`.
-- `phron_server` takes `ipv4_address_ids` (List of String, default empty): the ids of IPv4 Addresses the Workspace already holds (`phron_ipv4_address.id`), in the Server's location and attached to no Server, attached at creation before the `new_ipv4_addresses` ones; the first is the main IPv4, eight at most in all. The Server is created with all of them or none. It is set at creation only: a change on an existing Server is refused when the plan is made, as `new_ipv4_addresses` is. Requires `github.com/phron-net/api` with `CreateServerRequest.ipv4_address_ids` (ZonHoren/protos, console ticket 25); the release that takes it is cut after that API version is published.
+- `phron_server` takes `ipv4_address_ids` (List of String, default empty): the ids of IPv4 Addresses the Workspace already holds (`phron_ipv4_address.id`), in the Server's location and attached to no Server, attached at creation before the `new_ipv4_addresses` ones; the first is the main IPv4, eight at most in all. The Server is created with all of them or none. Set at creation only: a change on an existing Server is refused when the plan is made, as `new_ipv4_addresses` is.
+- `phron_server` takes `delete_ipv4_addresses` (default `false`): a destroy that also deletes the Server's attached IPv4 Addresses, those bought with `new_ipv4_addresses` included. The default keeps them, held and billed. Set it and apply before the destroy.
+- `phron_ipv4_address` takes `fresh` (default `false`, set at creation). A purchase first gives back the addresses your organization deleted in the same location within the last ten days, free; `fresh` asks for a new address instead, at the one-time switch fee.
+- Requires `github.com/phron-net/api` v0.98.0.
+
 ## 0.41.2
 
 - Requires `github.com/phron-net/api` v0.97.0, where the Object Storage state enum is named `StorageState` (its values `STORAGE_STATE_*`). The `state` attribute of `phron_storage_overview` and `phron_dedicated_storage` keeps its words (`active`, `provisioning`, `not_created`, and the rest). No behaviour change.
