@@ -35,7 +35,7 @@ data "phron_server_quote" "web" {
 
 - `location` (String) The Location id; when empty, available is false.
 - `operating_system_id` (String) Also check the size against this Operating System's minimum disk.
-- `own_prefix` (Boolean) Quote the Server with its own IPv6 /64 bought (the own_prefix argument of phron_server): hourly_price then includes own_prefix_hourly_price. A size or series that does not offer one is answered in problems.
+- `own_prefix` (Boolean) Quote the Server with its own IPv6 /64 bought (the own_prefix argument of phron_server): hourly_price then includes own_prefix_hourly_price. A currency with no rate for an own /64 is answered in problems.
 - `series_code` (String) The Server series the price and availability are answered for (availability needs location); empty means the standard series, "I-SPR". An error for a code that is not a series in the Location or one that does not allow the tier.
 - `tier` (String) "shared" (default), "dedicated" or "lite".
 - `uplink` (String) The uplink tier quoted, as the uplink argument of phron_server: "1gbps" (default) or "10gbps". uplink_hourly_price is the tier's fee and uplink_10g_available says whether the 10gbps uplink can be had.
@@ -47,7 +47,7 @@ data "phron_server_quote" "web" {
 - `currency` (String) The ISO 4217 code the prices are in: the currency of the Wallet that pays for the Workspace.
 - `hourly_price` (String) The hourly price as a decimal string in the currency attribute; empty when problems is not empty.
 - `id` (String) A description of the quoted size.
-- `own_prefix_eligible` (Boolean) Whether this size may buy its own /64 in the series asked for, whatever own_prefix says.
+- `own_prefix_eligible` (Boolean) Whether this size may buy its own /64 (the currency has a rate for one), whatever own_prefix says.
 - `own_prefix_hourly_price` (String) The own /64's part of hourly_price in the currency attribute; "0" for a quote without one.
 - `problems` (List of String) Size rules the size breaks, as "field: reason".
 - `scheduled_disk_backup_hourly_price` (String) The hourly price of scheduled disk backups in the currency attribute.

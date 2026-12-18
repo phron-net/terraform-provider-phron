@@ -99,10 +99,9 @@ func planServerChange(ctx context.Context, plan, prior *serverModel) (serverChan
 		if c.uplinkChanged {
 			c.resize.Uplink = uplink
 		}
-		// own_prefix = true is always sent explicitly. Absent, the API keeps the Server's /64 only at a size from the
-		// series' threshold on and removes it below, which would leave the Server without the /64 the configuration asks
-		// for. Sent, a size below the threshold is refused (INVALID_ARGUMENT, sentence about the own IPv6 /64) before
-		// anything changes. false is sent only when the Server has a /64 to give up.
+		// own_prefix is sent whenever it changes or is true: a currency with no rate for an own /64 is refused
+		// (INVALID_ARGUMENT, sentence about the own IPv6 /64) before anything changes. false is sent only when the
+		// Server has a /64 to give up.
 		if c.prefixChanged || c.wantPrefix {
 			c.resize.OwnPrefix = &c.wantPrefix
 		}
@@ -256,7 +255,7 @@ func (r *serverResource) runServerChange(ctx context.Context, m *serverModel, c 
 // series sells that size, and waits until it runs in the new series.
 func (r *serverResource) changeSeries(ctx context.Context, m *serverModel, c serverChange) error {
 	id := m.ID.ValueString()
-	if err := r.checkSeriesChange(ctx, id, c.series, c.size, c.wantPrefix); err != nil {
+	if err := r.checkSeriesChange(ctx, id, c.series, c.size); err != nil {
 		return err
 	}
 	requestID, err := newRequestID()
@@ -343,9 +342,8 @@ func serverSettled(s *phronv1.Server) bool {
 // checkSeriesChange quotes the series change to target at the configured size and fails, before anything
 // changes, when the API's answer is not what the configuration asks for: the series cannot sell the Server, it
 // sells the vCPUs with other memory or disk than the configured (another series sells other figures; the error
-// names them so the configuration can be set to them), or the change would remove the /64 the configuration
-// asks for.
-func (r *serverResource) checkSeriesChange(ctx context.Context, id, target string, size *phronv1.ServerSize, wantPrefix bool) error {
+// names them so the configuration can be set to them).
+func (r *serverResource) checkSeriesChange(ctx context.Context, id, target string, size *phronv1.ServerSize) error {
 	res, err := r.clients.Server.QuoteServerSeriesChange(ctx, connect.NewRequest(&phronv1.QuoteServerSeriesChangeRequest{ServerId: id, Size: size}))
 	if err != nil {
 		return err
@@ -362,10 +360,6 @@ func (r *serverResource) checkSeriesChange(ctx context.Context, id, target strin
 		if t.GetTier() != size.GetTier() || t.GetVcpus() != size.GetVcpus() || t.GetMemoryGib() != size.GetMemoryGib() || t.GetDiskGib() != size.GetDiskGib() {
 			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("memory_gib, disk_gib: series %s does not sell this size; the nearest it sells for %d vCPUs is %d GiB memory with at least %d GiB disk. Set memory_gib = %d and disk_gib = %d (a disk never shrinks) to move the Server there; the Server keeps its series and nothing was changed",
 				target, size.GetVcpus(), t.GetMemoryGib(), t.GetDiskGib(), t.GetMemoryGib(), t.GetDiskGib()))
-		}
-		if wantPrefix && o.GetOwnPrefixRemoved() {
-			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("own_prefix: this size is below the threshold of series %s for an own /64, so the series change would remove it; the Server keeps its series and nothing was changed. Set own_prefix = false to give the /64 up, or choose a size from the threshold on",
-				target))
 		}
 	}
 	return nil
