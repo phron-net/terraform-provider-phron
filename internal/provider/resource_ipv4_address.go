@@ -95,7 +95,7 @@ func (r *ipv4AddressResource) Schema(_ context.Context, _ resource.SchemaRequest
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 				Description: "The reverse DNS name (PTR record) of the address, for example \"mail.example.com\": a host name of dot-separated labels of 1 to 63 ASCII letters, digits and hyphens, at most 253 characters, not an IP address; one trailing dot is allowed and ignored. " +
 					"Leave it out, or set it to \"\", for no name: the provider's default name applies. " +
-					"Mail servers need a name that matches their forward DNS record. A new name can take a few minutes to show everywhere, since resolvers cache answers.",
+					"Mail servers need a name that matches their forward DNS record. A new name can take a few minutes to show everywhere, since resolvers cache answers. Your organization can change reverse DNS names five times an hour, IPv6 and IPv4 names together; a further change fails with a message that says how many minutes to wait.",
 			},
 			"address": schema.StringAttribute{
 				Computed:      true,

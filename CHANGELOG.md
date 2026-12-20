@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.42.1
+
+- The descriptions of `phron_server`'s `ipv6_reverse_dns` and `phron_ipv4_address`'s `reverse_dns` say that an organization can change reverse DNS names five times an hour, IPv6 and IPv4 names together; a further change fails with a message that says how many minutes to wait. No behaviour change of the provider.
+
 ## 0.42.0
 
 - `phron_server` takes `ipv4_address_ids` (List of String, default empty): the ids of IPv4 Addresses the Workspace already holds (`phron_ipv4_address.id`), in the Server's location and attached to no Server, attached at creation before the `new_ipv4_addresses` ones; the first is the main IPv4, eight at most in all. The Server is created with all of them or none. Set at creation only: a change on an existing Server is refused when the plan is made, as `new_ipv4_addresses` is.

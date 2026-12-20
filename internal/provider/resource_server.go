@@ -214,7 +214,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Validators: []validator.String{reverseDNSValidator{}},
 				Description: "The reverse DNS name (PTR record) of the Server's IPv6 address, for example \"mail.example.com\": a host name of dot-separated labels of 1 to 63 ASCII letters, digits and hyphens, at most 253 characters, not an IP address; one trailing dot is allowed and ignored. Leave it out, or set it to \"\", for no name: an IPv6 address with no name has no PTR record at all. " +
 					"Set after the Server runs and changed in place, without a restart. It names the IPv6 address the Server's system is given by cloud-init (the address ssh_address shows); a system that builds its own address from its MAC (an installer, or a Custom Operating System without cloud-init, on an own /64) does not use it. " +
-					"A new name can take a few minutes to show everywhere, since resolvers cache answers. Forward DNS (the AAAA record) is yours to set; many mail servers want it to match. A Server that is locked or failed refuses the change.",
+					"A new name can take a few minutes to show everywhere, since resolvers cache answers. Forward DNS (the AAAA record) is yours to set; many mail servers want it to match. A Server that is locked or failed refuses the change. Your organization can change reverse DNS names five times an hour, IPv6 and IPv4 names together; a further change fails with a message that says how many minutes to wait.",
 			},
 			"new_ipv4_addresses": schema.Int64Attribute{
 				Optional:   true,
