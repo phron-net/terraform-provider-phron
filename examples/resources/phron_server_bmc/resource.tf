@@ -7,7 +7,7 @@ resource "phron_server_bmc" "node" {
   }
 }
 
-# For a Metal3 BareMetalHost:
+# For a bare-metal tool that takes a BMC address:
 #   bmc.address = "redfish-virtualmedia+https://${phron_server.node.id}.bmc.phron.net/redfish/v1/Systems/1"
 output "bmc_address" {
   value = phron_server_bmc.node.address
