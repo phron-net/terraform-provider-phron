@@ -30,6 +30,10 @@ type fakeServerService struct {
 	lastCreate   *phronv1.CreateServerRequest
 	deleteIPv4   map[string]bool // each deleted Server: whether its DeleteServer asked to delete its IPv4 Addresses
 
+	// The own /64 pool QuoteServer answers: nil and "" for an empty pool.
+	quoteOwnPrefixComingBack  *phronv1.OwnPrefixComingBack
+	quoteOwnPrefixSwitchPrice string
+
 	resizes       []*phronv1.ResizeServerRequest
 	seriesChanges int
 	uplinkNoRoom  bool // no 10 Gbit host has room: a 10 Gbps uplink is set to 1 Gbps, and the rest of the request is applied, as the API does

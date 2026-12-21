@@ -177,6 +177,9 @@ func NewServerQuoteDataSource() datasource.DataSource { return &serverQuoteDataS
 
 type serverQuoteDataSource struct{ clients *Clients }
 
+// ownPrefixComingBackAttrTypes is the nested own_prefix_coming_back attribute of phron_server_quote.
+var ownPrefixComingBackAttrTypes = map[string]attr.Type{"prefix": types.StringType, "comes_back_until": types.StringType}
+
 type serverQuoteModel struct {
 	ID                             types.String `tfsdk:"id"`
 	Tier                           types.String `tfsdk:"tier"`
@@ -193,6 +196,8 @@ type serverQuoteModel struct {
 	OwnPrefix                      types.Bool   `tfsdk:"own_prefix"`
 	OwnPrefixEligible              types.Bool   `tfsdk:"own_prefix_eligible"`
 	OwnPrefixHourlyPrice           types.String `tfsdk:"own_prefix_hourly_price"`
+	OwnPrefixComingBack            types.Object `tfsdk:"own_prefix_coming_back"`
+	OwnPrefixSwitchPrice           types.String `tfsdk:"own_prefix_switch_price"`
 	ServerFeeHourlyPrice           types.String `tfsdk:"server_fee_hourly_price"`
 	Uplink                         types.String `tfsdk:"uplink"`
 	UplinkHourlyPrice              types.String `tfsdk:"uplink_hourly_price"`
@@ -225,9 +230,18 @@ func (d *serverQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 			"own_prefix":                         schema.BoolAttribute{Optional: true, Description: "Quote the Server with its own IPv6 /64 bought (the own_prefix argument of phron_server): hourly_price then includes own_prefix_hourly_price. A currency with no rate for an own /64 is answered in problems."},
 			"own_prefix_eligible":                schema.BoolAttribute{Computed: true, Description: "Whether this size may buy its own /64 (the currency has a rate for one), whatever own_prefix says."},
 			"own_prefix_hourly_price":            schema.StringAttribute{Computed: true, Description: "The own /64's part of hourly_price in the currency attribute; \"0\" for a quote without one."},
-			"server_fee_hourly_price":            schema.StringAttribute{Computed: true, Description: "The Dedicated Server fee's part of hourly_price in the currency attribute: an hourly fee per Dedicated Server of a series that has one, the same at every size, which a commitment does not cover; \"0\" for a Shared or Lite Server."},
-			"available":                          schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size can be created now in the Location."},
-			"unavailable_reason":                 schema.StringAttribute{Computed: true, Description: "Why not, when available is false."},
+			"own_prefix_switch_price":            schema.StringAttribute{Computed: true, Description: "The one-time switch fee of a fresh own /64 (fresh_own_prefix of phron_server), in the currency attribute, charged once to the Workspace. Empty while the platform prices no switch for the currency. A fresh purchase is not made with a commitment."},
+			"own_prefix_coming_back": schema.SingleNestedAttribute{
+				Computed:    true,
+				Description: "The own /64 that a Server with own_prefix = true would take back in the Location: the most recently released /64 of the Organization's pool there, which a plain purchase takes back free. Null while the pool is empty. Answered whatever own_prefix says.",
+				Attributes: map[string]schema.Attribute{
+					"prefix":           schema.StringAttribute{Computed: true, Description: "The /64 in CIDR form."},
+					"comes_back_until": schema.StringAttribute{Computed: true, Description: "When the /64 stops coming back to the Organization, as RFC 3339 in UTC: ten days after the Server let it go. After it the /64 may go to another customer."},
+				},
+			},
+			"server_fee_hourly_price": schema.StringAttribute{Computed: true, Description: "The Dedicated Server fee's part of hourly_price in the currency attribute: an hourly fee per Dedicated Server of a series that has one, the same at every size, which a commitment does not cover; \"0\" for a Shared or Lite Server."},
+			"available":               schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size can be created now in the Location."},
+			"unavailable_reason":      schema.StringAttribute{Computed: true, Description: "Why not, when available is false."},
 			"uplink": schema.StringAttribute{
 				Optional: true,
 				Validators: []validator.String{
@@ -286,6 +300,8 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 	m.ScheduledDiskBackupHourlyPrice = types.StringValue(out.GetPrice().GetScheduledDiskBackupHourlyPrice())
 	m.OwnPrefixEligible = types.BoolValue(out.GetOwnPrefixEligible())
 	m.OwnPrefixHourlyPrice = types.StringValue(out.GetPrice().GetOwnPrefixHourlyPrice())
+	m.OwnPrefixComingBack = ownPrefixComingBackValue(out.GetOwnPrefixComingBack())
+	m.OwnPrefixSwitchPrice = types.StringValue(out.GetOwnPrefixSwitchPrice())
 	m.ServerFeeHourlyPrice = types.StringValue(out.GetPrice().GetServerFeeHourlyPrice())
 	m.UplinkHourlyPrice = types.StringValue(out.GetPrice().GetUplinkHourlyPrice())
 	m.Uplink10GAvailable = types.BoolValue(out.GetUplink_10GAvailable())
@@ -297,6 +313,17 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 	}
 	m.Problems = types.ListValueMust(types.StringType, problems)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+// ownPrefixComingBackValue is the own /64 a purchase takes back as the nested attribute; null when the answer names none.
+func ownPrefixComingBackValue(c *phronv1.OwnPrefixComingBack) types.Object {
+	if c == nil {
+		return types.ObjectNull(ownPrefixComingBackAttrTypes)
+	}
+	return types.ObjectValueMust(ownPrefixComingBackAttrTypes, map[string]attr.Value{
+		"prefix":           types.StringValue(c.GetPrefix()),
+		"comes_back_until": types.StringValue(rfc3339(c.GetComesBackUntil())),
+	})
 }
 
 // ---- phron_storage_overview ----

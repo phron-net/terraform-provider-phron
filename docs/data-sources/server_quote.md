@@ -47,11 +47,21 @@ data "phron_server_quote" "web" {
 - `currency` (String) The ISO 4217 code the prices are in: the currency of the Wallet that pays for the Workspace.
 - `hourly_price` (String) The hourly price as a decimal string in the currency attribute; empty when problems is not empty.
 - `id` (String) A description of the quoted size.
+- `own_prefix_coming_back` (Attributes) The own /64 that a Server with own_prefix = true would take back in the Location: the most recently released /64 of the Organization's pool there, which a plain purchase takes back free. Null while the pool is empty. Answered whatever own_prefix says. (see [below for nested schema](#nestedatt--own_prefix_coming_back))
 - `own_prefix_eligible` (Boolean) Whether this size may buy its own /64 (the currency has a rate for one), whatever own_prefix says.
 - `own_prefix_hourly_price` (String) The own /64's part of hourly_price in the currency attribute; "0" for a quote without one.
+- `own_prefix_switch_price` (String) The one-time switch fee of a fresh own /64 (fresh_own_prefix of phron_server), in the currency attribute, charged once to the Workspace. Empty while the platform prices no switch for the currency. A fresh purchase is not made with a commitment.
 - `problems` (List of String) Size rules the size breaks, as "field: reason".
 - `scheduled_disk_backup_hourly_price` (String) The hourly price of scheduled disk backups in the currency attribute.
 - `server_fee_hourly_price` (String) The Dedicated Server fee's part of hourly_price in the currency attribute: an hourly fee per Dedicated Server of a series that has one, the same at every size, which a commitment does not cover; "0" for a Shared or Lite Server.
 - `unavailable_reason` (String) Why not, when available is false.
 - `uplink_10g_available` (Boolean) Whether a Server of this size could be created now on the 10gbps uplink in the Location asked for, whatever uplink says; false when no location is given.
 - `uplink_hourly_price` (String) The uplink tier's part of hourly_price in the currency attribute: the 10gbps fee, which comes from the price list; "0" on 1gbps. 10gbps includes 4 TB of outbound traffic a month, 1gbps 1 TB.
+
+<a id="nestedatt--own_prefix_coming_back"></a>
+### Nested Schema for `own_prefix_coming_back`
+
+Read-Only:
+
+- `comes_back_until` (String) When the /64 stops coming back to the Organization, as RFC 3339 in UTC: ten days after the Server let it go. After it the /64 may go to another customer.
+- `prefix` (String) The /64 in CIDR form.
