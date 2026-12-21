@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.44.1
+
+- The `phron_server_bmc` example and its docs describe the virtual BMC's use for bare-metal provisioning tools without naming one. No change to what the provider does.
+- Requires `github.com/phron-net/api` v0.103.0, unchanged from 0.44.0.
+
 ## 0.44.0
 
 - `phron_server_quote` answers the own /64 a Server with `own_prefix = true` would take back in its Location: `own_prefix_coming_back` (its `prefix` and `comes_back_until`, in UTC; null while the Organization's pool there is empty), the /64 a plain purchase takes back free. It also answers `own_prefix_switch_price`, the one-time switch fee of a fresh own /64 (`fresh_own_prefix` of `phron_server`), empty while none is priced. Both are read-only; the quote changes nothing.
