@@ -40,10 +40,14 @@ resource "phron_sandbox" "agent" {
 
 ### Optional
 
+- `egress_default` (String) What the Sandbox's outgoing connections do when no rule of `egress_rules` matches: `allow` or `deny`. Left out, the Sandbox keeps its template's egress policy. Changed in place; removing it replaces the Sandbox. Private address ranges, Phron's own networks and mail ports 25 and 465 are closed whatever the policy says.
+- `egress_rules` (Attributes List) Egress rules, read in order: the first that matches a connection decides. At most 100. Needs `egress_default`. Changed in place. (see [below for nested schema](#nestedatt--egress_rules))
 - `idle_timeout_seconds` (Number) Seconds without activity after which the Sandbox is paused. Left out, it is the template's default. Changed in place.
 - `max_lifetime_seconds` (Number) The longest lifetime in seconds, 60 to 31536000, counted from creation; the Sandbox is deleted when it ends. Left out, there is none. Changed in place; removing it from the configuration removes the lifetime.
 - `memory_gib` (Number) Memory in GiB. Set together with `vcpus`, or both left out for the template's size. Changing it replaces the Sandbox.
 - `paused_retention_seconds` (Number) Seconds a paused Sandbox is kept, counted from the pause, 3600 to 31536000, or 0 to keep it until it is deleted. Left out, it is 2592000 (30 days). Changed in place.
+- `stable_name` (String) The Sandbox's stable name: it answers at `https://<name>.phronsandbox.com` on port 8080. 3 to 40 lowercase letters, digits and single hyphens, starting with a letter. A name is set once and is never given to another Sandbox, not even after this one is deleted: changing or removing it replaces the Sandbox, and the replacement needs a new name. Set together with `stable_name_auth`.
+- `stable_name_auth` (String) How a request to the stable name is checked: `bearer_token` (the name's own token, `stable_name_token`) or `api_key` (a Phron API Key whose Role may act on the Workspace). Changed in place.
 - `template_version` (Number) The number of the template version to start from, 1 for the first. Left out, the newest published version is used, and this attribute reports the number it used. Changing it replaces the Sandbox; a newer version of the template does not, until you set this to its number.
 - `vcpus` (Number) Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. Changing it replaces the Sandbox.
 - `workspace_id` (String) The Workspace the Sandbox belongs to. Left out, it is the Organization's default Workspace. Changing it replaces the Sandbox.
@@ -52,8 +56,24 @@ resource "phron_sandbox" "agent" {
 
 - `created_at` (String) When the Sandbox was created, RFC 3339.
 - `id` (String) The Sandbox id.
+- `stable_name_token` (String, Sensitive) The token of a `bearer_token` stable name. Null with `api_key`, and after an import.
+- `stable_name_url` (String) The stable name's address.
 - `state` (String) `creating`, `running`, `paused`, `quarantined`, `deleting` or `deleted`, as the API reports it when the Sandbox is read. A Sandbox pauses when it is idle, so this changes outside Terraform.
 - `state_reason` (String) Why the Sandbox is in its state, in a word the API gives (`none` while it is creating or running).
+
+<a id="nestedatt--egress_rules"></a>
+### Nested Schema for `egress_rules`
+
+Required:
+
+- `action` (String) `allow` or `deny`.
+
+Optional:
+
+- `cidr` (String) The destination by address block, such as `192.0.2.0/24`.
+- `domain` (String) The destination by name, such as `api.example.com` or `*.example.com`. Left out together with `cidr`, the rule matches any destination.
+- `port_from` (Number) The first port of a range. Left out together with `port_to`, the rule matches every port.
+- `port_to` (Number) The last port of the range.
 
 ## Import
 

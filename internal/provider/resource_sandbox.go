@@ -53,6 +53,12 @@ type sandboxModel struct {
 	State                  types.String `tfsdk:"state"`
 	StateReason            types.String `tfsdk:"state_reason"`
 	CreatedAt              types.String `tfsdk:"created_at"`
+	EgressDefault          types.String `tfsdk:"egress_default"`
+	EgressRules            types.List   `tfsdk:"egress_rules"`
+	StableName             types.String `tfsdk:"stable_name"`
+	StableNameAuth         types.String `tfsdk:"stable_name_auth"`
+	StableNameURL          types.String `tfsdk:"stable_name_url"`
+	StableNameToken        types.String `tfsdk:"stable_name_token"`
 }
 
 func (r *sandboxResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -69,7 +75,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"pauses with its memory and processes kept, and is billed by the second while it runs. " +
 			"Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. " +
 			"A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. " +
-			"Its timeouts change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
+			"Its timeouts, egress policy and stable name auth change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -156,11 +162,13 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 		},
 	}
+	addNetworkAttributes(resp.Schema.Attributes)
 }
 
 func (r *sandboxResource) ConfigValidators(context.Context) []resource.ConfigValidator {
 	return []resource.ConfigValidator{
 		resourcevalidator.RequiredTogether(path.MatchRoot("vcpus"), path.MatchRoot("memory_gib")),
+		resourcevalidator.RequiredTogether(path.MatchRoot("stable_name"), path.MatchRoot("stable_name_auth")),
 	}
 }
 
@@ -187,6 +195,7 @@ func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 	m.State = types.StringValue(enumWord("SANDBOX_STATE_", sb.GetState().String()))
 	m.StateReason = types.StringValue(enumWord("SANDBOX_STATE_REASON_", sb.GetStateReason().String()))
 	m.CreatedAt = types.StringValue(rfc3339(sb.GetCreatedAt()))
+	applyNetwork(m, sb)
 }
 
 func getSandbox(ctx context.Context, c *Clients, id string) (*phronv1.Sandbox, error) {
@@ -252,6 +261,13 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 		v := int32(m.TemplateVersion.ValueInt64())
 		body.TemplateVersion = &v
 	}
+	body.EgressPolicy = egressPolicy(ctx, &m, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	// The name is set once the Sandbox runs; applyNetwork must not read it as absent before that.
+	name, auth := m.StableName, m.StableNameAuth
+	m.StableName, m.StableNameAuth = types.StringNull(), types.StringNull()
 	var created *phronv1.Sandbox
 	err = retryUnavailable(ctx, func() error {
 		res, err := r.clients.Sandbox.CreateSandbox(ctx, connect.NewRequest(body))
@@ -274,6 +290,18 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 		}
 	} else {
 		applySandbox(&m, last)
+		if !name.IsNull() {
+			m.StableName, m.StableNameAuth = name, auth
+			if err := r.setStableName(ctx, created.GetId(), &m); err != nil {
+				addErr(&resp.Diagnostics, "Setting the Sandbox's stable name failed", err)
+				m.StableName, m.StableNameAuth = types.StringNull(), types.StringNull()
+			}
+			if sb, err := getSandbox(ctx, r.clients, created.GetId()); err != nil {
+				addErr(&resp.Diagnostics, "Reading the Sandbox after naming it failed", err)
+			} else {
+				applySandbox(&m, sb)
+			}
+		}
 	}
 	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
 }
@@ -312,7 +340,7 @@ func (r *sandboxResource) Read(ctx context.Context, req resource.ReadRequest, re
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
-// Update changes the timeouts, the only attributes that change in place, and reads the result back.
+// Update changes the timeouts, the egress policy and the stable name, what changes in place, and reads the result back.
 func (r *sandboxResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan, prior sandboxModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -342,6 +370,26 @@ func (r *sandboxResource) Update(ctx context.Context, req resource.UpdateRequest
 	if changed {
 		if _, err := r.clients.Sandbox.SetSandboxTimeouts(ctx, connect.NewRequest(body)); err != nil {
 			addErr(&resp.Diagnostics, "Updating the Sandbox failed", err)
+			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
+			return
+		}
+	}
+	if !plan.EgressDefault.IsNull() && (!plan.EgressDefault.Equal(prior.EgressDefault) || !plan.EgressRules.Equal(prior.EgressRules)) {
+		policy := egressPolicy(ctx, &plan, &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		body := &phronv1.SetSandboxEgressPolicyRequest{SandboxId: prior.ID.ValueString(), Policy: policy}
+		if _, err := r.clients.Sandbox.SetSandboxEgressPolicy(ctx, connect.NewRequest(body)); err != nil {
+			addErr(&resp.Diagnostics, "Setting the Sandbox's egress policy failed", err)
+			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
+			return
+		}
+	}
+	plan.StableNameToken = prior.StableNameToken
+	if !plan.StableName.IsNull() && (!plan.StableName.Equal(prior.StableName) || !plan.StableNameAuth.Equal(prior.StableNameAuth)) {
+		if err := r.setStableName(ctx, prior.ID.ValueString(), &plan); err != nil {
+			addErr(&resp.Diagnostics, "Setting the Sandbox's stable name failed", err)
 			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
 			return
 		}

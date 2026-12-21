@@ -90,6 +90,10 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 		v := m.GetMaxLifetimeSeconds()
 		sb.MaxLifetimeSeconds = &v
 	}
+	sb.EgressPolicy = &phronv1.SandboxEgressPolicy{DefaultAction: phronv1.EgressAction_EGRESS_ACTION_ALLOW}
+	if m.GetEgressPolicy() != nil {
+		sb.EgressPolicy = proto.Clone(m.GetEgressPolicy()).(*phronv1.SandboxEgressPolicy)
+	}
 	f.sandboxes[sb.GetId()] = sb
 	f.byRequest[m.GetRequestId()] = sb
 	return connect.NewResponse(&phronv1.CreateSandboxResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox)}), nil
@@ -154,6 +158,36 @@ func (f *fakeSandboxService) SetSandboxTimeouts(_ context.Context, req *connect.
 		sb.PausedRetentionSeconds = m.GetPausedRetentionSeconds()
 	}
 	return connect.NewResponse(&phronv1.SetSandboxTimeoutsResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox)}), nil
+}
+
+func (f *fakeSandboxService) SetSandboxEgressPolicy(_ context.Context, req *connect.Request[phronv1.SetSandboxEgressPolicyRequest]) (*connect.Response[phronv1.SetSandboxEgressPolicyResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sb, ok := f.sandboxes[req.Msg.GetSandboxId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such Sandbox"))
+	}
+	sb.EgressPolicy = proto.Clone(req.Msg.GetPolicy()).(*phronv1.SandboxEgressPolicy)
+	return connect.NewResponse(&phronv1.SetSandboxEgressPolicyResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox)}), nil
+}
+
+func (f *fakeSandboxService) SetSandboxStableName(_ context.Context, req *connect.Request[phronv1.SetSandboxStableNameRequest]) (*connect.Response[phronv1.SetSandboxStableNameResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := req.Msg
+	sb, ok := f.sandboxes[m.GetSandboxId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such Sandbox"))
+	}
+	if sb.StableName != nil && sb.StableName.GetName() != m.GetName() {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the name is set once"))
+	}
+	sb.StableName = &phronv1.SandboxStableName{Name: m.GetName(), Auth: m.GetAuth(), Url: "https://" + m.GetName() + ".phronsandbox.com"}
+	token := ""
+	if m.GetAuth() == phronv1.StableNameAuth_STABLE_NAME_AUTH_BEARER_TOKEN {
+		token = "tok-" + m.GetName()
+	}
+	return connect.NewResponse(&phronv1.SetSandboxStableNameResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox), StableNameToken: token}), nil
 }
 
 // pause moves a running Sandbox to PAUSED, as the idle timeout does outside Terraform.

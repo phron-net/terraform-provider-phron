@@ -160,3 +160,55 @@ func TestPlanApplySandboxChangedOutsideTerraform(t *testing.T) {
 		},
 	)
 }
+
+// The egress policy and the stable name are set at create, the policy and the name's auth change in place, and a
+// Sandbox whose configuration names neither shows none of them.
+func TestPlanApplySandboxEgressAndStableName(t *testing.T) {
+	fake := newFakeSandboxService()
+	var firstID string
+	sameID := resource.TestCheckResourceAttrWith(sandboxAddr, "id", func(v string) error {
+		if v != firstID {
+			return fmt.Errorf("an in-place change made a new Sandbox: %s, was %s", v, firstID)
+		}
+		return nil
+	})
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{
+			Config: sandboxConfig(`  egress_default   = "deny"
+  egress_rules     = [{ action = "allow", domain = "api.example.com", port_from = 443, port_to = 443 }]
+  stable_name      = "agent-api"
+  stable_name_auth = "bearer_token"`),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(sandboxAddr, "egress_default", "deny"),
+				resource.TestCheckResourceAttr(sandboxAddr, "egress_rules.0.domain", "api.example.com"),
+				resource.TestCheckResourceAttr(sandboxAddr, "stable_name_url", "https://agent-api.phronsandbox.com"),
+				resource.TestCheckResourceAttr(sandboxAddr, "stable_name_token", "tok-agent-api"),
+				func(s *terraform.State) error {
+					firstID = s.RootModule().Resources[sandboxAddr].Primary.ID
+					return nil
+				},
+			),
+		},
+		resource.TestStep{
+			Config: sandboxConfig(`  egress_default   = "allow"
+  stable_name      = "agent-api"
+  stable_name_auth = "api_key"`),
+			ConfigPlanChecks: expectUpdate(sandboxAddr),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(sandboxAddr, "egress_default", "allow"),
+				resource.TestCheckNoResourceAttr(sandboxAddr, "egress_rules.0.action"),
+				resource.TestCheckNoResourceAttr(sandboxAddr, "stable_name_token"),
+				sameID,
+			),
+		},
+		resource.TestStep{
+			Config:           sandboxConfig(""),
+			ConfigPlanChecks: expectReplace(sandboxAddr),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckNoResourceAttr(sandboxAddr, "egress_default"),
+				resource.TestCheckNoResourceAttr(sandboxAddr, "stable_name"),
+				resource.TestCheckNoResourceAttr(sandboxAddr, "stable_name_url"),
+			),
+		},
+	)
+}
