@@ -105,6 +105,36 @@ func TestPlanApplyServer(t *testing.T) {
 	}
 }
 
+// fresh_own_prefix is set with the create or with the update that buys the own /64, and the API never reports it: the
+// state keeps the configured value and the plan after each step is empty, and changing it alone is an update that calls
+// nothing in the API.
+func TestPlanApplyServerFreshOwnPrefix(t *testing.T) {
+	fake := newFakeServerService()
+	const web = "phron_server.web"
+	unitTest(t, testAPI{Server: fake},
+		resource.TestStep{
+			Config: serverConfig(serverSizeHCL + `
+  own_prefix       = true
+  fresh_own_prefix = true`),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(web, "own_prefix", "true"),
+				resource.TestCheckResourceAttr(web, "fresh_own_prefix", "true"),
+				resource.TestCheckResourceAttr(web, "ipv6_prefix", "2001:db8:2::/64"),
+			),
+		},
+		resource.TestStep{
+			Config:           serverConfig(serverSizeHCL + `  own_prefix = true`),
+			ConfigPlanChecks: expectUpdate(web),
+			Check:            resource.TestCheckResourceAttr(web, "fresh_own_prefix", "false"),
+		},
+	)
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if !fake.lastCreate.GetFreshOwnPrefix() || len(fake.resizes) != 0 {
+		t.Fatalf("create fresh_own_prefix %v, resizes %d", fake.lastCreate.GetFreshOwnPrefix(), len(fake.resizes))
+	}
+}
+
 // With no 10 Gbit room the Server is created on 1gbps and the apply warns; the state keeps "10gbps", so the refresh after
 // the apply shows the change again (the next apply retries it).
 func TestPlanApplyServerTenGbpsWithoutRoom(t *testing.T) {

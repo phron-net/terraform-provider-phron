@@ -73,6 +73,7 @@ type serverModel struct {
 	SSHAddress              types.String `tfsdk:"ssh_address"`
 	SeriesCode              types.String `tfsdk:"series_code"`
 	OwnPrefix               types.Bool   `tfsdk:"own_prefix"`
+	FreshOwnPrefix          types.Bool   `tfsdk:"fresh_own_prefix"`
 	Uplink                  types.String `tfsdk:"uplink"`
 	ScheduledDiskBackups    types.Bool   `tfsdk:"scheduled_disk_backups"`
 	IPv6ReverseDNS          types.String `tfsdk:"ipv6_reverse_dns"`
@@ -192,6 +193,14 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Description: "Buy the Server its own IPv6 /64, billed hourly on top of the Server's size (see own_prefix_hourly_price of the phron_server_quote data source), instead of the free /120 block of addresses every Server has otherwise. Every size may buy one where the currency has a rate for it (phron_server_quote answers own_prefix_eligible); the API refuses the create or resize otherwise. " +
 					"Changing it later is an in-place update through ResizeServer, and it changes the Server's IPv6 address (ipv6_prefix and ssh_address) and restarts a running Server: the address you had stops working, so update DNS records and firewall rules that name it. " +
 					"Left out or false, the attribute gives a bought /64 up at the next apply (the default is false): the Server then gets a /120 block, again with a new address. A resize or series change never removes a bought /64 by itself.",
+			},
+			"fresh_own_prefix": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
+				Description: "Buy the own /64 (own_prefix) fresh instead of taking one back. A /64 that one of the Organization's Servers lets go comes back to the Organization for ten days: a plain purchase in the same Location takes the most recently released one back, free. " +
+					"A fresh purchase gives that /64 up for good and costs the one-time switch fee, once, billed to the Workspace. With no /64 to take back, the purchase is a plain one and costs nothing. " +
+					"It applies only to the purchase of an own /64: when the Server is created with own_prefix = true, or in the update that sets own_prefix from false to true. With own_prefix false, or on a Server that already has its own /64, it has no effect. The API does not report it, so the state keeps the configured value, and changing it alone changes nothing in Phron.",
 			},
 			"uplink": schema.StringAttribute{
 				Optional: true,
@@ -624,6 +633,7 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 		PrivateNetworkIds:       networks,
 		SeriesCode:              m.SeriesCode.ValueString(),
 		OwnPrefix:               m.OwnPrefix.ValueBool(),
+		FreshOwnPrefix:          m.OwnPrefix.ValueBool() && m.FreshOwnPrefix.ValueBool(),
 		Uplink:                  uplink,
 		InstallMediaIds:         media,
 		Firmware:                firmwareToProto(m.Firmware.ValueString()),
@@ -707,6 +717,10 @@ func (r *serverResource) doRead(ctx context.Context, m *serverModel) (gone bool,
 	// An imported Server has no delete_ipv4_addresses in the state: its destroy keeps the default, which keeps the addresses.
 	if m.DeleteIPv4Addresses.IsNull() {
 		m.DeleteIPv4Addresses = types.BoolValue(false)
+	}
+	// The API never reports fresh_own_prefix: an imported Server has none in the state, and the default applies.
+	if m.FreshOwnPrefix.IsNull() {
+		m.FreshOwnPrefix = types.BoolValue(false)
 	}
 	return false, nil
 }

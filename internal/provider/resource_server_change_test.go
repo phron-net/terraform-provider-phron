@@ -49,6 +49,44 @@ func TestPlanServerChange(t *testing.T) {
 				t.Fatalf("resize %+v", c.resize)
 			}
 		}},
+		{"own_prefix bought with fresh_own_prefix: the resize carries both", func(p, _ *serverModel) {
+			p.OwnPrefix, p.FreshOwnPrefix = types.BoolValue(true), types.BoolValue(true)
+		}, func(t *testing.T, c serverChange) {
+			if c.resize == nil || c.resize.OwnPrefix == nil || !*c.resize.OwnPrefix || !c.resize.GetFreshOwnPrefix() || !c.prefixChanged {
+				t.Fatalf("resize %+v", c.resize)
+			}
+		}},
+		{"own_prefix bought without fresh_own_prefix: a plain purchase", func(p, _ *serverModel) {
+			p.OwnPrefix, p.FreshOwnPrefix = types.BoolValue(true), types.BoolValue(false)
+		}, func(t *testing.T, c serverChange) {
+			if c.resize == nil || c.resize.OwnPrefix == nil || !*c.resize.OwnPrefix || c.resize.GetFreshOwnPrefix() {
+				t.Fatalf("resize %+v", c.resize)
+			}
+		}},
+		{"fresh_own_prefix alone: nothing is bought, no call", func(p, _ *serverModel) {
+			p.FreshOwnPrefix = types.BoolValue(true)
+		}, func(t *testing.T, c serverChange) {
+			if c.resize != nil || c.series != "" || c.backups != nil {
+				t.Fatalf("calls for the flag alone: %+v", c)
+			}
+		}},
+		{"own_prefix kept true with fresh_own_prefix: a resize does not repeat the purchase", func(p, pr *serverModel) {
+			p.OwnPrefix, pr.OwnPrefix = types.BoolValue(true), types.BoolValue(true)
+			p.FreshOwnPrefix, pr.FreshOwnPrefix = types.BoolValue(true), types.BoolValue(true)
+			p.VCPUs = types.Int64Value(8)
+		}, func(t *testing.T, c serverChange) {
+			if c.resize == nil || c.resize.OwnPrefix == nil || !*c.resize.OwnPrefix || c.resize.GetFreshOwnPrefix() {
+				t.Fatalf("resize %+v", c.resize)
+			}
+		}},
+		{"own_prefix given up with fresh_own_prefix: no purchase, not sent", func(p, pr *serverModel) {
+			p.OwnPrefix, pr.OwnPrefix = types.BoolValue(false), types.BoolValue(true)
+			p.FreshOwnPrefix = types.BoolValue(true)
+		}, func(t *testing.T, c serverChange) {
+			if c.resize == nil || c.resize.OwnPrefix == nil || *c.resize.OwnPrefix || c.resize.GetFreshOwnPrefix() {
+				t.Fatalf("resize %+v", c.resize)
+			}
+		}},
 		{"series with a size: the series change carries it, no resize", func(p, _ *serverModel) {
 			p.SeriesCode = types.StringValue("A-RPH")
 			p.VCPUs = types.Int64Value(4)

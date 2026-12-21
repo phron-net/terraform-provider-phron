@@ -98,6 +98,9 @@ func (f *fakeServerService) CreateServer(_ context.Context, req *connect.Request
 		Firmware:        m.GetFirmware(),
 		Tpm:             m.GetTpm(),
 	}
+	if m.GetOwnPrefix() {
+		s.OwnPrefix, s.Ipv6Prefix, s.SshAddress = true, "2001:db8:2::/64", "2001:db8:2::10"
+	}
 	for _, id := range m.GetInstallMediaIds() {
 		s.InstallMedia = append(s.InstallMedia, &phronv1.ServerInstallMedia{InstallMediaId: id})
 	}
@@ -547,6 +550,115 @@ func TestServerShrinkKeepsOwnPrefix(t *testing.T) {
 	}
 	if fake.servers["srv-1"].GetOwnPrefix() {
 		t.Fatal("own /64 still held after own_prefix = false")
+	}
+}
+
+// fresh_own_prefix goes only with the purchase of an own /64: the create sends it with own_prefix = true, the update with
+// the resize that buys the /64 for a Server without one. With no purchase it is not sent (the API refuses it then).
+func TestServerCreateSendsFreshOwnPrefixOnlyWithAnOwnPrefix(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		own, fresh, sent bool
+	}{
+		{"an own /64 bought fresh", true, true, true},
+		{"an own /64 bought plain", true, false, false},
+		{"fresh_own_prefix without own_prefix has no effect", false, true, false},
+		{"no own /64", false, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			fake := newFakeServerService()
+			r := &serverResource{clients: newTestClients(t, fake, nil)}
+			m := testServerModel()
+			m.OwnPrefix, m.FreshOwnPrefix = types.BoolValue(c.own), types.BoolValue(c.fresh)
+			if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			if got := fake.lastCreate; got.GetOwnPrefix() != c.own || got.GetFreshOwnPrefix() != c.sent {
+				t.Fatalf("create sent own_prefix %v and fresh_own_prefix %v, want %v and %v", got.GetOwnPrefix(), got.GetFreshOwnPrefix(), c.own, c.sent)
+			}
+			if m.FreshOwnPrefix.ValueBool() != c.fresh {
+				t.Fatalf("the model lost the configured fresh_own_prefix: %v", m.FreshOwnPrefix)
+			}
+		})
+	}
+}
+
+func TestServerUpdateSendsFreshOwnPrefixOnlyWithThePurchase(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeServerService()
+	r := &serverResource{clients: newTestClients(t, fake, nil)}
+	m := testServerModel()
+	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Setting the flag alone buys nothing: no call is made, and the state keeps the configured value.
+	flag := *m
+	flag.FreshOwnPrefix = types.BoolValue(true)
+	if err := r.doUpdate(ctx, &flag, m, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("set the flag alone: %v", err)
+	}
+	if len(fake.resizes) != 0 || !flag.FreshOwnPrefix.ValueBool() {
+		t.Fatalf("the flag alone made %d resizes (fresh_own_prefix %v)", len(fake.resizes), flag.FreshOwnPrefix)
+	}
+
+	// The resize that buys the /64 carries it.
+	buy := flag
+	buy.OwnPrefix = types.BoolValue(true)
+	if err := r.doUpdate(ctx, &buy, &flag, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("buy the own /64 fresh: %v", err)
+	}
+	last := fake.resizes[len(fake.resizes)-1]
+	if last.OwnPrefix == nil || !last.GetOwnPrefix() || !last.GetFreshOwnPrefix() {
+		t.Fatalf("the purchase sent own_prefix %v, fresh_own_prefix %v", last.OwnPrefix, last.GetFreshOwnPrefix())
+	}
+	if !fake.servers["srv-1"].GetOwnPrefix() || !buy.FreshOwnPrefix.ValueBool() {
+		t.Fatalf("own /64 %v, fresh_own_prefix %v after the purchase", fake.servers["srv-1"].GetOwnPrefix(), buy.FreshOwnPrefix)
+	}
+
+	// A later resize of a Server that has its /64 buys nothing, so it does not repeat the flag.
+	grow := buy
+	grow.VCPUs = types.Int64Value(4)
+	if err := r.doUpdate(ctx, &grow, &buy, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("resize with the /64: %v", err)
+	}
+	last = fake.resizes[len(fake.resizes)-1]
+	if last.GetSize().GetVcpus() != 4 || last.OwnPrefix == nil || !last.GetOwnPrefix() || last.GetFreshOwnPrefix() {
+		t.Fatalf("the resize sent vcpus %d, own_prefix %v, fresh_own_prefix %v", last.GetSize().GetVcpus(), last.OwnPrefix, last.GetFreshOwnPrefix())
+	}
+
+	// Giving the /64 up is no purchase either.
+	giveUp := grow
+	giveUp.OwnPrefix = types.BoolValue(false)
+	if err := r.doUpdate(ctx, &giveUp, &grow, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("give up the /64: %v", err)
+	}
+	last = fake.resizes[len(fake.resizes)-1]
+	if last.OwnPrefix == nil || last.GetOwnPrefix() || last.GetFreshOwnPrefix() {
+		t.Fatalf("the give-up sent own_prefix %v, fresh_own_prefix %v", last.OwnPrefix, last.GetFreshOwnPrefix())
+	}
+}
+
+// The API never reports fresh_own_prefix: a refresh keeps the configured value, and an imported Server, which has none
+// in the state, reads as the default.
+func TestServerReadKeepsFreshOwnPrefix(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeServerService()
+	r := &serverResource{clients: newTestClients(t, fake, nil)}
+	m := testServerModel()
+	m.OwnPrefix, m.FreshOwnPrefix = types.BoolValue(true), types.BoolValue(true)
+	if err := r.doCreate(ctx, m, &diag.Diagnostics{}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	kept := *m
+	if gone, err := r.doRead(ctx, &kept); err != nil || gone || !kept.FreshOwnPrefix.ValueBool() {
+		t.Fatalf("read: gone=%v err=%v fresh_own_prefix=%v", gone, err, kept.FreshOwnPrefix)
+	}
+	imported := *m
+	imported.FreshOwnPrefix = types.BoolNull()
+	if gone, err := r.doRead(ctx, &imported); err != nil || gone || imported.FreshOwnPrefix.IsNull() || imported.FreshOwnPrefix.ValueBool() {
+		t.Fatalf("import read: gone=%v err=%v fresh_own_prefix=%v", gone, err, imported.FreshOwnPrefix)
 	}
 }
 

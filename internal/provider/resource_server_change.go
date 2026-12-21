@@ -105,6 +105,9 @@ func planServerChange(ctx context.Context, plan, prior *serverModel) (serverChan
 		if c.prefixChanged || c.wantPrefix {
 			c.resize.OwnPrefix = &c.wantPrefix
 		}
+		// fresh_own_prefix is sent only with the resize that buys the /64 for a Server without one: the API refuses it
+		// (INVALID_ARGUMENT) on any other resize.
+		c.resize.FreshOwnPrefix = c.prefixChanged && c.wantPrefix && plan.FreshOwnPrefix.ValueBool()
 		if resizeGrowsLite(plan, prior) {
 			c.growsLite, c.commitmentMonths = true, plan.Commitment.ValueInt64()
 		}

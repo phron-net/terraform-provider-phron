@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.43.0
+
+- `phron_server` takes `fresh_own_prefix` (default `false`), set when the Server is created with `own_prefix = true` or in the update that sets `own_prefix` from `false` to `true`. A purchase of an own /64 first takes back the /64 that your organization's Servers let go in the same location within the last ten days, the most recently released first, free; `fresh_own_prefix` asks for a new /64 instead: the one that would have come back is given up for good, and the one-time switch fee is billed once to the Workspace. With no /64 to take back, the purchase is a plain one and costs nothing. With `own_prefix` false, or on a Server that already has its own /64, the flag has no effect. The API does not report it, so the state keeps the value you set, and changing it alone changes nothing in Phron.
+- Requires `github.com/phron-net/api` v0.103.0.
+
 ## 0.42.1
 
 - The descriptions of `phron_server`'s `ipv6_reverse_dns` and `phron_ipv4_address`'s `reverse_dns` say that an organization can change reverse DNS names five times an hour, IPv6 and IPv4 names together; a further change fails with a message that says how many minutes to wait. No behaviour change of the provider.
