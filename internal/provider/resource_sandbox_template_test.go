@@ -35,6 +35,7 @@ func TestPlanApplySandboxTemplate(t *testing.T) {
 				resource.TestCheckResourceAttr(templateAddr, "published_version", "1"),
 				resource.TestCheckResourceAttr(templateAddr, "class", "code"),
 				resource.TestCheckResourceAttr(templateAddr, "idle_timeout_seconds", "600"),
+				resource.TestCheckResourceAttr(templateAddr, "egress_default", "allow"),
 				resource.TestCheckResourceAttr(templateAddr, "workspace_id", "ws-default"),
 				resource.TestCheckResourceAttr(templateAddr, "vcpus", "2"),
 				resource.TestCheckResourceAttr(templateAddr, "memory_gib", "4"),
@@ -71,6 +72,18 @@ func TestPlanApplySandboxTemplate(t *testing.T) {
 	if n := fake.liveTemplates(); n != 0 {
 		t.Fatalf("%d templates are left after the destroy", n)
 	}
+}
+
+// A template that denies by default sends that action and reads it back.
+func TestPlanApplySandboxTemplateDenyingEgress(t *testing.T) {
+	fake := newFakeSandboxService()
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{
+			Config: templateConfig(imageSourceConfig("ghcr.io/example/agent:1.4"), `  egress_default = "deny"`),
+			Check:  resource.TestCheckResourceAttr(templateAddr, "egress_default", "deny"),
+		},
+		resource.TestStep{ResourceName: templateAddr, ImportState: true, ImportStateVerify: true},
+	)
 }
 
 // A Dockerfile is built, and a new Dockerfile publishes a version in place.

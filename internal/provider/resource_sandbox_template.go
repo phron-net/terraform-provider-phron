@@ -54,6 +54,7 @@ type sandboxTemplateModel struct {
 	VCPUs            types.Int64  `tfsdk:"vcpus"`
 	MemoryGiB        types.Int64  `tfsdk:"memory_gib"`
 	IdleTimeoutSecs  types.Int64  `tfsdk:"idle_timeout_seconds"`
+	EgressDefault    types.String `tfsdk:"egress_default"`
 	Image            types.String `tfsdk:"image"`
 	Dockerfile       types.String `tfsdk:"dockerfile"`
 	RegistryUsername types.String `tfsdk:"registry_username"`
@@ -120,6 +121,14 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 				Validators:    []validator.Int64{int64validator.AtLeast(1)},
 				PlanModifiers: replaceInt,
 			},
+			"egress_default": schema.StringAttribute{
+				Optional:      true,
+				Computed:      true,
+				Default:       stringdefault.StaticString("allow"),
+				Description:   "`allow` (the default) or `deny`: what an outgoing connection of a Sandbox that starts from the template does when no rule of the Sandbox's own policy matches it. Changing it replaces the template.",
+				Validators:    []validator.String{stringvalidator.OneOf("allow", "deny")},
+				PlanModifiers: replaceString,
+			},
 			"image": schema.StringAttribute{
 				Optional:    true,
 				Description: "The OCI image the template boots from, such as `ghcr.io/example/agent:1.4`. Set this or `dockerfile`. Changing it publishes a new version in place.",
@@ -176,7 +185,23 @@ func templateSettings(m *sandboxTemplateModel) *phronv1.SandboxTemplateSettings 
 		Class:                     templateClassProto(m.Class.ValueString()),
 		DefaultSize:               &phronv1.SandboxSize{Vcpus: int32(m.VCPUs.ValueInt64()), MemoryGib: int32(m.MemoryGiB.ValueInt64())},
 		DefaultIdleTimeoutSeconds: &idle,
+		DefaultEgressPolicy:       &phronv1.SandboxEgressPolicy{DefaultAction: egressActionProto(m.EgressDefault.ValueString())},
 	}
+}
+
+func egressActionProto(word string) phronv1.EgressAction {
+	if word == "deny" {
+		return phronv1.EgressAction_EGRESS_ACTION_DENY
+	}
+	return phronv1.EgressAction_EGRESS_ACTION_ALLOW
+}
+
+// egressDefaultWord is a template's default egress action; a template with no policy is open.
+func egressDefaultWord(t *phronv1.SandboxTemplate) string {
+	if t.GetDefaultEgressPolicy().GetDefaultAction() == phronv1.EgressAction_EGRESS_ACTION_DENY {
+		return "deny"
+	}
+	return "allow"
 }
 
 // isDockerfile is true when the model's source is a Dockerfile rather than an image.
@@ -203,6 +228,7 @@ func applyTemplate(m *sandboxTemplateModel, t *phronv1.SandboxTemplate) {
 	m.VCPUs = types.Int64Value(int64(t.GetDefaultSize().GetVcpus()))
 	m.MemoryGiB = types.Int64Value(int64(t.GetDefaultSize().GetMemoryGib()))
 	m.IdleTimeoutSecs = types.Int64Value(int64(t.GetDefaultIdleTimeoutSeconds()))
+	m.EgressDefault = types.StringValue(egressDefaultWord(t))
 	m.PublishedVersion = types.Int64Value(int64(t.GetPublishedVersion()))
 }
 
