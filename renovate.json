@@ -1,14 +1,34 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>zonhoren/renovate-config"],
-  "postUpdateOptions": ["gomodTidy"],
+  "extends": [
+    "github>zonhoren/renovate-config"
+  ],
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
   "packageRules": [
     {
+      "description": "This provider has no direct dependency on grpc, x/crypto or x/net: they arrive through the Terraform plugin framework, so they are go.mod `// indirect` lines, which Renovate skips by default. Update them too, so a security fix in a transitive module lands without waiting for the framework to bump it.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDepTypes": [
+        "indirect"
+      ],
+      "enabled": true
+    },
+    {
       "description": "The API module is ours and is tagged automatically on every change to the API: take each tag at once, on its own, and merge it when the checks pass. A release of this provider stays a deliberate tag (CHANGELOG).",
-      "matchDatasources": ["go"],
-      "matchPackageNames": ["github.com/phron-net/api"],
+      "matchDatasources": [
+        "go"
+      ],
+      "matchPackageNames": [
+        "github.com/phron-net/api"
+      ],
       "groupName": null,
-      "schedule": ["at any time"],
+      "schedule": [
+        "at any time"
+      ],
       "minimumReleaseAge": null,
       "automerge": true,
       "automergeType": "branch"
