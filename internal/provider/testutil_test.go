@@ -27,6 +27,7 @@ type testAPI struct {
 	FileSystem   phronv1connect.FileSystemServiceHandler
 	LoadBalancer phronv1connect.LoadBalancerServiceHandler
 	Workspace    phronv1connect.WorkspaceServiceHandler
+	Sandbox      phronv1connect.SandboxServiceHandler
 }
 
 // clients serves the fake over httptest and returns clients that talk to it with the same JSON Connect protocol
@@ -48,6 +49,9 @@ func (a testAPI) clients(t *testing.T) *Clients {
 	}
 	if a.Workspace != nil {
 		mux.Handle(phronv1connect.NewWorkspaceServiceHandler(a.Workspace))
+	}
+	if a.Sandbox != nil {
+		mux.Handle(phronv1connect.NewSandboxServiceHandler(a.Sandbox))
 	}
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)

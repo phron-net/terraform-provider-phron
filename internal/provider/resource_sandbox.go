@@ -1,0 +1,409 @@
+package provider
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
+)
+
+var (
+	_ resource.Resource                     = (*sandboxResource)(nil)
+	_ resource.ResourceWithConfigure        = (*sandboxResource)(nil)
+	_ resource.ResourceWithImportState      = (*sandboxResource)(nil)
+	_ resource.ResourceWithConfigValidators = (*sandboxResource)(nil)
+)
+
+// sandboxTimeout bounds the wait for a Sandbox to be running, and for a deleted one to be gone.
+var sandboxTimeout = 10 * time.Minute
+
+// NewSandboxResource returns the phron_sandbox resource.
+func NewSandboxResource() resource.Resource { return &sandboxResource{} }
+
+type sandboxResource struct {
+	clients *Clients
+}
+
+type sandboxModel struct {
+	ID                     types.String `tfsdk:"id"`
+	Name                   types.String `tfsdk:"name"`
+	TemplateID             types.String `tfsdk:"template_id"`
+	TemplateVersion        types.Int64  `tfsdk:"template_version"`
+	Location               types.String `tfsdk:"location"`
+	WorkspaceID            types.String `tfsdk:"workspace_id"`
+	Tier                   types.String `tfsdk:"tier"`
+	VCPUs                  types.Int64  `tfsdk:"vcpus"`
+	MemoryGiB              types.Int64  `tfsdk:"memory_gib"`
+	IdleTimeoutSeconds     types.Int64  `tfsdk:"idle_timeout_seconds"`
+	MaxLifetimeSeconds     types.Int64  `tfsdk:"max_lifetime_seconds"`
+	PausedRetentionSeconds types.Int64  `tfsdk:"paused_retention_seconds"`
+	State                  types.String `tfsdk:"state"`
+	StateReason            types.String `tfsdk:"state_reason"`
+	CreatedAt              types.String `tfsdk:"created_at"`
+}
+
+func (r *sandboxResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_sandbox"
+}
+
+func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	replaceString := []planmodifier.String{stringplanmodifier.RequiresReplace()}
+	keepString := []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
+	replaceKeepInt := []planmodifier.Int64{int64planmodifier.UseStateForUnknown(), int64planmodifier.RequiresReplace()}
+	keepInt := []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}
+	resp.Schema = schema.Schema{
+		Description: "A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, " +
+			"pauses with its memory and processes kept, and is billed by the second while it runs. " +
+			"Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. " +
+			"A Sandbox is fixed at creation in its template, template version, Location, Workspace, tier and size: changing any of them replaces the Sandbox with a new one. " +
+			"Its timeouts change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{
+				Computed:      true,
+				Description:   "The Sandbox id.",
+				PlanModifiers: keepString,
+			},
+			"name": schema.StringAttribute{
+				Required:      true,
+				Description:   "The name, 1 to 63 characters. Changing it replaces the Sandbox.",
+				Validators:    []validator.String{stringvalidator.LengthBetween(1, 63)},
+				PlanModifiers: replaceString,
+			},
+			"template_id": schema.StringAttribute{
+				Required:      true,
+				Description:   "The id of the Sandbox Template to start from: a ready template of Phron, or one of the Workspace's own. Changing it replaces the Sandbox.",
+				PlanModifiers: replaceString,
+			},
+			"template_version": schema.Int64Attribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "The number of the template version to start from, 1 for the first. Left out, the newest published version is used, and this attribute reports the number it used. Changing it replaces the Sandbox; a newer version of the template does not, until you set this to its number.",
+				Validators:    []validator.Int64{int64validator.AtLeast(1)},
+				PlanModifiers: replaceKeepInt,
+			},
+			"location": schema.StringAttribute{
+				Required:      true,
+				Description:   "The Location the Sandbox runs in, by its id as the API's `ListServerLocations` returns it. Changing it replaces the Sandbox.",
+				PlanModifiers: replaceString,
+			},
+			"workspace_id": schema.StringAttribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "The Workspace the Sandbox belongs to. Left out, it is the Organization's default Workspace. Changing it replaces the Sandbox.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
+			},
+			"tier": schema.StringAttribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "The tier: `lite`, `standard` or `dedicated`. Left out, it is the template's tier. Changing it replaces the Sandbox.",
+				Validators:    []validator.String{stringvalidator.OneOf("lite", "standard", "dedicated")},
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
+			},
+			"vcpus": schema.Int64Attribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. Changing it replaces the Sandbox.",
+				Validators:    []validator.Int64{int64validator.AtLeast(1)},
+				PlanModifiers: replaceKeepInt,
+			},
+			"memory_gib": schema.Int64Attribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "Memory in GiB. Set together with `vcpus`, or both left out for the template's size. Changing it replaces the Sandbox.",
+				Validators:    []validator.Int64{int64validator.AtLeast(1)},
+				PlanModifiers: replaceKeepInt,
+			},
+			"idle_timeout_seconds": schema.Int64Attribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "Seconds without activity after which the Sandbox is paused. Left out, it is the template's default. Changed in place.",
+				Validators:    []validator.Int64{int64validator.AtLeast(1)},
+				PlanModifiers: keepInt,
+			},
+			"max_lifetime_seconds": schema.Int64Attribute{
+				Optional:    true,
+				Description: "The longest lifetime in seconds, 60 to 31536000, counted from creation; the Sandbox is deleted when it ends. Left out, there is none. Changed in place; removing it from the configuration removes the lifetime.",
+				Validators:  []validator.Int64{int64validator.Between(60, 31536000)},
+			},
+			"paused_retention_seconds": schema.Int64Attribute{
+				Optional:    true,
+				Computed:    true,
+				Description: "Seconds a paused Sandbox is kept, counted from the pause, 3600 to 31536000, or 0 to keep it until it is deleted. Left out, it is 2592000 (30 days). Changed in place.",
+				Validators: []validator.Int64{int64validator.Any(
+					int64validator.Between(0, 0),
+					int64validator.Between(3600, 31536000),
+				)},
+				PlanModifiers: keepInt,
+			},
+			"state": schema.StringAttribute{
+				Computed:    true,
+				Description: "`creating`, `running`, `paused`, `quarantined`, `deleting` or `deleted`, as the API reports it when the Sandbox is read. A Sandbox pauses when it is idle, so this changes outside Terraform.",
+			},
+			"state_reason": schema.StringAttribute{
+				Computed:    true,
+				Description: "Why the Sandbox is in its state, in a word the API gives (`none` while it is creating or running).",
+			},
+			"created_at": schema.StringAttribute{
+				Computed:      true,
+				Description:   "When the Sandbox was created, RFC 3339.",
+				PlanModifiers: keepString,
+			},
+		},
+	}
+}
+
+func (r *sandboxResource) ConfigValidators(context.Context) []resource.ConfigValidator {
+	return []resource.ConfigValidator{
+		resourcevalidator.RequiredTogether(path.MatchRoot("vcpus"), path.MatchRoot("memory_gib")),
+	}
+}
+
+func (r *sandboxResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	configureResource(req, resp, &r.clients)
+}
+
+func sandboxTierProto(word string) phronv1.SandboxTier {
+	switch word {
+	case "lite":
+		return phronv1.SandboxTier_SANDBOX_TIER_LITE
+	case "standard":
+		return phronv1.SandboxTier_SANDBOX_TIER_STANDARD
+	case "dedicated":
+		return phronv1.SandboxTier_SANDBOX_TIER_DEDICATED
+	}
+	return phronv1.SandboxTier_SANDBOX_TIER_UNSPECIFIED
+}
+
+// applySandbox copies what the API reports into the model. An absent lifetime is null.
+func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
+	m.ID = types.StringValue(sb.GetId())
+	m.Name = types.StringValue(sb.GetName())
+	m.TemplateID = types.StringValue(sb.GetTemplateId())
+	m.TemplateVersion = types.Int64Value(int64(sb.GetTemplateVersion()))
+	m.Location = types.StringValue(sb.GetLocation())
+	m.WorkspaceID = types.StringValue(sb.GetWorkspaceId())
+	m.Tier = types.StringValue(enumWord("SANDBOX_TIER_", sb.GetTier().String()))
+	m.VCPUs = types.Int64Value(int64(sb.GetSize().GetVcpus()))
+	m.MemoryGiB = types.Int64Value(int64(sb.GetSize().GetMemoryGib()))
+	m.IdleTimeoutSeconds = types.Int64Value(int64(sb.GetIdleTimeoutSeconds()))
+	m.MaxLifetimeSeconds = types.Int64Null()
+	if sb.MaxLifetimeSeconds != nil {
+		m.MaxLifetimeSeconds = types.Int64Value(int64(sb.GetMaxLifetimeSeconds()))
+	}
+	m.PausedRetentionSeconds = types.Int64Value(int64(sb.GetPausedRetentionSeconds()))
+	m.State = types.StringValue(enumWord("SANDBOX_STATE_", sb.GetState().String()))
+	m.StateReason = types.StringValue(enumWord("SANDBOX_STATE_REASON_", sb.GetStateReason().String()))
+	m.CreatedAt = types.StringValue(rfc3339(sb.GetCreatedAt()))
+}
+
+func getSandbox(ctx context.Context, c *Clients, id string) (*phronv1.Sandbox, error) {
+	res, err := c.Sandbox.GetSandbox(ctx, connect.NewRequest(&phronv1.GetSandboxRequest{SandboxId: id}))
+	if err != nil {
+		return nil, err
+	}
+	return res.Msg.GetSandbox(), nil
+}
+
+// waitSandboxRunning polls the Sandbox until it is running. A Sandbox that ends up quarantined or deleted instead is
+// an error: it will not become running by itself. It returns the last answer, which the caller records even when
+// the wait fails.
+func (r *sandboxResource) waitSandboxRunning(ctx context.Context, id string) (*phronv1.Sandbox, error) {
+	return awaitState(ctx, "the Sandbox to be running", sandboxTimeout,
+		func(ctx context.Context) (*phronv1.Sandbox, error) { return getSandbox(ctx, r.clients, id) },
+		func(sb *phronv1.Sandbox) (bool, error) {
+			switch sb.GetState() {
+			case phronv1.SandboxState_SANDBOX_STATE_RUNNING:
+				return true, nil
+			case phronv1.SandboxState_SANDBOX_STATE_CREATING:
+				return false, nil
+			}
+			return false, fmt.Errorf("the Sandbox is %s, not running (state reason: %s)",
+				enumWord("SANDBOX_STATE_", sb.GetState().String()), enumWord("SANDBOX_STATE_REASON_", sb.GetStateReason().String()))
+		})
+}
+
+func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var m sandboxModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	requestID, err := newRequestID()
+	if err != nil {
+		addErr(&resp.Diagnostics, "Creating the Sandbox failed", err)
+		return
+	}
+	body := &phronv1.CreateSandboxRequest{
+		Name:        m.Name.ValueString(),
+		TemplateId:  m.TemplateID.ValueString(),
+		Location:    m.Location.ValueString(),
+		WorkspaceId: m.WorkspaceID.ValueString(),
+		RequestId:   requestID,
+	}
+	if !m.Tier.IsNull() && !m.Tier.IsUnknown() {
+		body.Tier = sandboxTierProto(m.Tier.ValueString())
+	}
+	if !m.VCPUs.IsNull() && !m.VCPUs.IsUnknown() {
+		body.Size = &phronv1.SandboxSize{Vcpus: int32(m.VCPUs.ValueInt64()), MemoryGib: int32(m.MemoryGiB.ValueInt64())}
+	}
+	if !m.IdleTimeoutSeconds.IsNull() && !m.IdleTimeoutSeconds.IsUnknown() {
+		v := int32(m.IdleTimeoutSeconds.ValueInt64())
+		body.IdleTimeoutSeconds = &v
+	}
+	if !m.MaxLifetimeSeconds.IsNull() {
+		v := int32(m.MaxLifetimeSeconds.ValueInt64())
+		body.MaxLifetimeSeconds = &v
+	}
+	if !m.PausedRetentionSeconds.IsNull() && !m.PausedRetentionSeconds.IsUnknown() {
+		v := int32(m.PausedRetentionSeconds.ValueInt64())
+		body.PausedRetentionSeconds = &v
+	}
+	if !m.TemplateVersion.IsNull() && !m.TemplateVersion.IsUnknown() {
+		v := int32(m.TemplateVersion.ValueInt64())
+		body.TemplateVersion = &v
+	}
+	var created *phronv1.Sandbox
+	err = retryUnavailable(ctx, func() error {
+		res, err := r.clients.Sandbox.CreateSandbox(ctx, connect.NewRequest(body))
+		if err != nil {
+			return err
+		}
+		created = res.Msg.GetSandbox()
+		return nil
+	})
+	if err != nil {
+		addErr(&resp.Diagnostics, "Creating the Sandbox failed", err)
+		return
+	}
+	// The id is in state from here on: a failed wait leaves the Sandbox tainted, not orphaned.
+	applySandbox(&m, created)
+	if last, err := r.waitSandboxRunning(ctx, created.GetId()); err != nil {
+		addErr(&resp.Diagnostics, "Waiting for the Sandbox to be running failed", err)
+		if last != nil {
+			applySandbox(&m, last)
+		}
+	} else {
+		applySandbox(&m, last)
+	}
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
+}
+
+// doRead refreshes the model from the API; gone is true when the Sandbox does not exist or is deleted.
+func (r *sandboxResource) doRead(ctx context.Context, m *sandboxModel) (gone bool, err error) {
+	sb, err := getSandbox(ctx, r.clients, m.ID.ValueString())
+	if isNotFound(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if sb.GetState() == phronv1.SandboxState_SANDBOX_STATE_DELETED {
+		return true, nil
+	}
+	applySandbox(m, sb)
+	return false, nil
+}
+
+func (r *sandboxResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var m sandboxModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	gone, err := r.doRead(ctx, &m)
+	if err != nil {
+		addErr(&resp.Diagnostics, "Reading the Sandbox failed", err)
+		return
+	}
+	if gone {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+// Update changes the timeouts, the only attributes that change in place, and reads the result back.
+func (r *sandboxResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var plan, prior sandboxModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	plan.ID = prior.ID
+	body := &phronv1.SetSandboxTimeoutsRequest{SandboxId: prior.ID.ValueString()}
+	changed := false
+	if !plan.IdleTimeoutSeconds.Equal(prior.IdleTimeoutSeconds) {
+		v := int32(plan.IdleTimeoutSeconds.ValueInt64())
+		body.IdleTimeoutSeconds = &v
+		changed = true
+	}
+	if !plan.MaxLifetimeSeconds.Equal(prior.MaxLifetimeSeconds) {
+		// 0 removes the lifetime: a value taken out of the configuration is sent as 0.
+		v := int32(plan.MaxLifetimeSeconds.ValueInt64())
+		body.MaxLifetimeSeconds = &v
+		changed = true
+	}
+	if !plan.PausedRetentionSeconds.Equal(prior.PausedRetentionSeconds) {
+		v := int32(plan.PausedRetentionSeconds.ValueInt64())
+		body.PausedRetentionSeconds = &v
+		changed = true
+	}
+	if changed {
+		if _, err := r.clients.Sandbox.SetSandboxTimeouts(ctx, connect.NewRequest(body)); err != nil {
+			addErr(&resp.Diagnostics, "Updating the Sandbox failed", err)
+			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
+			return
+		}
+	}
+	gone, err := r.doRead(ctx, &plan)
+	if err == nil && gone {
+		err = errNotFound("the Sandbox")
+	}
+	if err != nil {
+		addErr(&resp.Diagnostics, "Reading the Sandbox after the update failed", err)
+	}
+	saveState(ctx, &resp.State, &plan, &resp.Diagnostics)
+}
+
+// Delete deletes the Sandbox and waits until it is gone. A Sandbox that is already deleting is waited for the same way.
+func (r *sandboxResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var m sandboxModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	id := m.ID.ValueString()
+	err := deleteUntilGone(ctx, "the Sandbox to be deleted", sandboxTimeout,
+		func(ctx context.Context) error {
+			return retryUnavailable(ctx, func() error {
+				_, err := r.clients.Sandbox.DeleteSandbox(ctx, connect.NewRequest(&phronv1.DeleteSandboxRequest{SandboxId: id}))
+				return err
+			})
+		},
+		func(ctx context.Context) (*phronv1.Sandbox, error) { return getSandbox(ctx, r.clients, id) },
+		func(sb *phronv1.Sandbox) (bool, error) {
+			return sb.GetState() == phronv1.SandboxState_SANDBOX_STATE_DELETED, nil
+		})
+	if err != nil {
+		addErr(&resp.Diagnostics, "Deleting the Sandbox failed", err)
+	}
+}
+
+func (r *sandboxResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}

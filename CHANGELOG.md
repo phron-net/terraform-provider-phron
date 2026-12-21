@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New resource `phron_sandbox`: a Sandbox started from a Sandbox Template (`template_id`) in a Location, in a Workspace (`workspace_id`, default Workspace when left out), with an optional `tier`, `vcpus` and `memory_gib` (given together), `template_version` (the newest published version when left out; the attribute reports the number used), `idle_timeout_seconds`, `max_lifetime_seconds` and `paused_retention_seconds`. Creating waits until the Sandbox is running (a Sandbox that ends quarantined or deleted instead is an error and stays in the state tainted); destroying deletes it and its state and waits until it is gone. The name, template, template version, Location, Workspace, tier and size are fixed at creation, so changing one replaces the Sandbox, which is how a new template version reaches a long-lived agent Sandbox; the three timeouts change in place, and removing `max_lifetime_seconds` removes the lifetime. `state` and `state_reason` follow the Sandbox as it pauses and resumes by itself and are not a difference to apply. Import by id. A resource for Sandbox Templates is not in this version.
+- Requires `github.com/phron-net/api` TODO-API-VERSION (the Sandbox calls).
+
 ## 0.44.2
 
 - The description of `phron_server` no longer says that destroying a Server deletes its disk backups for good. Destroying a Server leaves its disk backups restorable for seven days, and a new Server can start from one (`restore_from_disk_backup_id`); after that they are deleted. A Server deleted because the balance ran out loses its disk backups at once. Documentation only; no change to what the provider does.

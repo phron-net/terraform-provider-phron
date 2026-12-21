@@ -33,6 +33,7 @@ type Clients struct {
 	FileSystem   phronv1connect.FileSystemServiceClient
 	LoadBalancer phronv1connect.LoadBalancerServiceClient
 	Workspace    phronv1connect.WorkspaceServiceClient
+	Sandbox      phronv1connect.SandboxServiceClient
 }
 
 // NewClients builds the clients over httpClient. The API is plain Connect
@@ -47,6 +48,7 @@ func NewClients(httpClient connect.HTTPClient, endpoint string) *Clients {
 		FileSystem:   phronv1connect.NewFileSystemServiceClient(httpClient, endpoint, opts...),
 		LoadBalancer: phronv1connect.NewLoadBalancerServiceClient(httpClient, endpoint, opts...),
 		Workspace:    phronv1connect.NewWorkspaceServiceClient(httpClient, endpoint, opts...),
+		Sandbox:      phronv1connect.NewSandboxServiceClient(httpClient, endpoint, opts...),
 	}
 }
 
@@ -217,6 +219,7 @@ func (p *phronProvider) Resources(_ context.Context) []func() resource.Resource 
 		NewLoadBalancerResource,
 		NewServerBmcResource,
 		NewWorkspaceResource,
+		NewSandboxResource,
 	}
 }
 
