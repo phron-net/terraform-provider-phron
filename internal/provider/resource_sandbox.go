@@ -45,7 +45,6 @@ type sandboxModel struct {
 	TemplateVersion        types.Int64  `tfsdk:"template_version"`
 	Location               types.String `tfsdk:"location"`
 	WorkspaceID            types.String `tfsdk:"workspace_id"`
-	Tier                   types.String `tfsdk:"tier"`
 	VCPUs                  types.Int64  `tfsdk:"vcpus"`
 	MemoryGiB              types.Int64  `tfsdk:"memory_gib"`
 	IdleTimeoutSeconds     types.Int64  `tfsdk:"idle_timeout_seconds"`
@@ -69,7 +68,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		Description: "A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, " +
 			"pauses with its memory and processes kept, and is billed by the second while it runs. " +
 			"Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. " +
-			"A Sandbox is fixed at creation in its template, template version, Location, Workspace, tier and size: changing any of them replaces the Sandbox with a new one. " +
+			"A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. " +
 			"Its timeouts change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -104,13 +103,6 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Optional:      true,
 				Computed:      true,
 				Description:   "The Workspace the Sandbox belongs to. Left out, it is the Organization's default Workspace. Changing it replaces the Sandbox.",
-				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
-			},
-			"tier": schema.StringAttribute{
-				Optional:      true,
-				Computed:      true,
-				Description:   "The tier: `lite`, `standard` or `dedicated`. Left out, it is the template's tier. Changing it replaces the Sandbox.",
-				Validators:    []validator.String{stringvalidator.OneOf("lite", "standard", "dedicated")},
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
 			},
 			"vcpus": schema.Int64Attribute{
@@ -176,18 +168,6 @@ func (r *sandboxResource) Configure(_ context.Context, req resource.ConfigureReq
 	configureResource(req, resp, &r.clients)
 }
 
-func sandboxTierProto(word string) phronv1.SandboxTier {
-	switch word {
-	case "lite":
-		return phronv1.SandboxTier_SANDBOX_TIER_LITE
-	case "standard":
-		return phronv1.SandboxTier_SANDBOX_TIER_STANDARD
-	case "dedicated":
-		return phronv1.SandboxTier_SANDBOX_TIER_DEDICATED
-	}
-	return phronv1.SandboxTier_SANDBOX_TIER_UNSPECIFIED
-}
-
 // applySandbox copies what the API reports into the model. An absent lifetime is null.
 func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 	m.ID = types.StringValue(sb.GetId())
@@ -196,7 +176,6 @@ func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 	m.TemplateVersion = types.Int64Value(int64(sb.GetTemplateVersion()))
 	m.Location = types.StringValue(sb.GetLocation())
 	m.WorkspaceID = types.StringValue(sb.GetWorkspaceId())
-	m.Tier = types.StringValue(enumWord("SANDBOX_TIER_", sb.GetTier().String()))
 	m.VCPUs = types.Int64Value(int64(sb.GetSize().GetVcpus()))
 	m.MemoryGiB = types.Int64Value(int64(sb.GetSize().GetMemoryGib()))
 	m.IdleTimeoutSeconds = types.Int64Value(int64(sb.GetIdleTimeoutSeconds()))
@@ -253,9 +232,6 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 		Location:    m.Location.ValueString(),
 		WorkspaceId: m.WorkspaceID.ValueString(),
 		RequestId:   requestID,
-	}
-	if !m.Tier.IsNull() && !m.Tier.IsUnknown() {
-		body.Tier = sandboxTierProto(m.Tier.ValueString())
 	}
 	if !m.VCPUs.IsNull() && !m.VCPUs.IsUnknown() {
 		body.Size = &phronv1.SandboxSize{Vcpus: int32(m.VCPUs.ValueInt64()), MemoryGib: int32(m.MemoryGiB.ValueInt64())}

@@ -220,11 +220,13 @@ func (p *phronProvider) Resources(_ context.Context) []func() resource.Resource 
 		NewServerBmcResource,
 		NewWorkspaceResource,
 		NewSandboxResource,
+		NewSandboxTemplateResource,
 	}
 }
 
 func (p *phronProvider) DataSources(_ context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
+		NewSandboxTemplateDataSource,
 		NewCustomOperatingSystemDataSource,
 		NewCustomOperatingSystemsDataSource,
 		NewLocationsDataSource,

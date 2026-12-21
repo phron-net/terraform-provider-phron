@@ -1,0 +1,458 @@
+package provider
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
+)
+
+var (
+	_ resource.Resource                     = (*sandboxTemplateResource)(nil)
+	_ resource.ResourceWithConfigure        = (*sandboxTemplateResource)(nil)
+	_ resource.ResourceWithImportState      = (*sandboxTemplateResource)(nil)
+	_ resource.ResourceWithConfigValidators = (*sandboxTemplateResource)(nil)
+)
+
+// templateTimeout bounds the wait for a template version to be published: a build can take a while.
+var templateTimeout = 30 * time.Minute
+
+// maxDockerfileChars is the largest Dockerfile the API takes, 64 KiB.
+const maxDockerfileChars = 64 << 10
+
+// NewSandboxTemplateResource returns the phron_sandbox_template resource.
+func NewSandboxTemplateResource() resource.Resource { return &sandboxTemplateResource{} }
+
+type sandboxTemplateResource struct {
+	clients *Clients
+}
+
+// sandboxTemplateModel is the phron_sandbox_template resource. Its settings are fixed by the API, so a change to one
+// replaces the template. Its source (image or Dockerfile) is published as a new version in place, and published_version
+// is the number of the newest published version: a phron_sandbox that names it as its template_version moves to it.
+type sandboxTemplateModel struct {
+	ID               types.String `tfsdk:"id"`
+	Name             types.String `tfsdk:"name"`
+	WorkspaceID      types.String `tfsdk:"workspace_id"`
+	Class            types.String `tfsdk:"class"`
+	VCPUs            types.Int64  `tfsdk:"vcpus"`
+	MemoryGiB        types.Int64  `tfsdk:"memory_gib"`
+	IdleTimeoutSecs  types.Int64  `tfsdk:"idle_timeout_seconds"`
+	Image            types.String `tfsdk:"image"`
+	Dockerfile       types.String `tfsdk:"dockerfile"`
+	RegistryUsername types.String `tfsdk:"registry_username"`
+	RegistryPassword types.String `tfsdk:"registry_password"`
+	PublishedVersion types.Int64  `tfsdk:"published_version"`
+}
+
+func (r *sandboxTemplateResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_sandbox_template"
+}
+
+func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	replaceString := []planmodifier.String{stringplanmodifier.RequiresReplace()}
+	replaceKeepString := []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()}
+	replaceInt := []planmodifier.Int64{int64planmodifier.RequiresReplace()}
+	resp.Schema = schema.Schema{
+		Description: "A Phron Sandbox Template: the image or Dockerfile Sandboxes start from, with the class, size and idle timeout they start with. " +
+			"Its settings are fixed at creation, so changing one replaces the template. Changing `image` or `dockerfile` publishes a new version in place: " +
+			"Sandboxes that run an older version are not changed, and `published_version` moves to the new number, which a `phron_sandbox` names as its `template_version` to move to it. " +
+			"Creating or publishing waits until the version is published; a version that fails is an error.",
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{
+				Computed:      true,
+				Description:   "The template id.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"name": schema.StringAttribute{
+				Required:      true,
+				Description:   "The template's name, 1 to 63 characters, unique among the Workspace's own templates. Changing it replaces the template.",
+				Validators:    []validator.String{stringvalidator.LengthBetween(1, 63)},
+				PlanModifiers: replaceString,
+			},
+			"workspace_id": schema.StringAttribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "The Workspace that owns the template. Left out, it is the Organization's default Workspace. Changing it replaces the template.",
+				PlanModifiers: replaceKeepString,
+			},
+			"class": schema.StringAttribute{
+				Optional:      true,
+				Computed:      true,
+				Default:       stringdefault.StaticString("code"),
+				Description:   "`code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel). Changing it replaces the template.",
+				Validators:    []validator.String{stringvalidator.OneOf("code", "computer")},
+				PlanModifiers: replaceString,
+			},
+			"vcpus": schema.Int64Attribute{
+				Required:      true,
+				Description:   "Virtual CPUs, whole cores, of the Sandboxes that start from the template. Changing it replaces the template.",
+				Validators:    []validator.Int64{int64validator.AtLeast(1)},
+				PlanModifiers: replaceInt,
+			},
+			"memory_gib": schema.Int64Attribute{
+				Required:      true,
+				Description:   "Memory in GiB of the Sandboxes that start from the template. Changing it replaces the template.",
+				Validators:    []validator.Int64{int64validator.AtLeast(1)},
+				PlanModifiers: replaceInt,
+			},
+			"idle_timeout_seconds": schema.Int64Attribute{
+				Optional:      true,
+				Computed:      true,
+				Default:       int64default.StaticInt64(600),
+				Description:   "Seconds without activity after which a Sandbox that starts from the template is paused; 600 (10 minutes) by default. Changing it replaces the template.",
+				Validators:    []validator.Int64{int64validator.AtLeast(1)},
+				PlanModifiers: replaceInt,
+			},
+			"image": schema.StringAttribute{
+				Optional:    true,
+				Description: "The OCI image the template boots from, such as `ghcr.io/example/agent:1.4`. Set this or `dockerfile`. Changing it publishes a new version in place.",
+			},
+			"dockerfile": schema.StringAttribute{
+				Optional: true,
+				Description: "The Dockerfile the image is built from, at most 64 KiB, with no build context: `COPY` and `ADD` of your files fail the build. " +
+					"Set this or `image`. Changing it publishes a new version in place. Use `file(\"Dockerfile\")` to read it from a file.",
+				Validators: []validator.String{stringvalidator.LengthAtMost(maxDockerfileChars)},
+			},
+			"registry_username": schema.StringAttribute{
+				Optional:    true,
+				Description: "The user that pulls a private `image`. Set with `registry_password`. Not read back from the API: a change to it alone publishes nothing.",
+			},
+			"registry_password": schema.StringAttribute{
+				Optional:    true,
+				Sensitive:   true,
+				Description: "The password that pulls a private `image`. Write-only at the API: it is kept in the state and never read back.",
+			},
+			"published_version": schema.Int64Attribute{
+				Computed:    true,
+				Description: "The number of the newest published version, which new Sandboxes start from. 1 for the first version.",
+			},
+		},
+	}
+}
+
+func (r *sandboxTemplateResource) ConfigValidators(context.Context) []resource.ConfigValidator {
+	return []resource.ConfigValidator{
+		resourcevalidator.ExactlyOneOf(path.MatchRoot("image"), path.MatchRoot("dockerfile")),
+		resourcevalidator.RequiredTogether(path.MatchRoot("registry_username"), path.MatchRoot("registry_password")),
+		// The API takes pull credentials for an image only: a Dockerfile's base image is pulled without them.
+		resourcevalidator.Conflicting(path.MatchRoot("registry_username"), path.MatchRoot("dockerfile")),
+		resourcevalidator.Conflicting(path.MatchRoot("registry_password"), path.MatchRoot("dockerfile")),
+	}
+}
+
+func (r *sandboxTemplateResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	configureResource(req, resp, &r.clients)
+}
+
+func templateClassProto(word string) phronv1.SandboxClass {
+	if word == "computer" {
+		return phronv1.SandboxClass_SANDBOX_CLASS_COMPUTER
+	}
+	return phronv1.SandboxClass_SANDBOX_CLASS_CODE
+}
+
+// templateSettings is the settings the model names, for a create.
+func templateSettings(m *sandboxTemplateModel) *phronv1.SandboxTemplateSettings {
+	idle := int32(m.IdleTimeoutSecs.ValueInt64())
+	return &phronv1.SandboxTemplateSettings{
+		Name:                      m.Name.ValueString(),
+		Class:                     templateClassProto(m.Class.ValueString()),
+		DefaultSize:               &phronv1.SandboxSize{Vcpus: int32(m.VCPUs.ValueInt64()), MemoryGib: int32(m.MemoryGiB.ValueInt64())},
+		DefaultIdleTimeoutSeconds: &idle,
+	}
+}
+
+// isDockerfile is true when the model's source is a Dockerfile rather than an image.
+func isDockerfile(m *sandboxTemplateModel) bool {
+	return !m.Dockerfile.IsNull() && !m.Dockerfile.IsUnknown()
+}
+
+// imageSource is the image a model names, with its pull credentials when it has them.
+func imageSource(m *sandboxTemplateModel) *phronv1.SandboxTemplateImage {
+	img := &phronv1.SandboxTemplateImage{Image: m.Image.ValueString()}
+	if !m.RegistryUsername.IsNull() && !m.RegistryUsername.IsUnknown() {
+		img.Credentials = &phronv1.RegistryCredentials{Username: m.RegistryUsername.ValueString(), Password: m.RegistryPassword.ValueString()}
+	}
+	return img
+}
+
+// applyTemplate copies what the API reports into the model. The source fields are the configuration's, not the API's,
+// so they are left as they are.
+func applyTemplate(m *sandboxTemplateModel, t *phronv1.SandboxTemplate) {
+	m.ID = types.StringValue(t.GetId())
+	m.Name = types.StringValue(t.GetName())
+	m.WorkspaceID = types.StringValue(t.GetWorkspaceId())
+	m.Class = types.StringValue(enumWord("SANDBOX_CLASS_", t.GetClass().String()))
+	m.VCPUs = types.Int64Value(int64(t.GetDefaultSize().GetVcpus()))
+	m.MemoryGiB = types.Int64Value(int64(t.GetDefaultSize().GetMemoryGib()))
+	m.IdleTimeoutSecs = types.Int64Value(int64(t.GetDefaultIdleTimeoutSeconds()))
+	m.PublishedVersion = types.Int64Value(int64(t.GetPublishedVersion()))
+}
+
+// templateVersionPage is one page of a template's versions, newest first.
+func templateVersionPage(ctx context.Context, c *Clients, templateID, token string) (*phronv1.ListSandboxTemplateVersionsResponse, error) {
+	res, err := c.Sandbox.ListSandboxTemplateVersions(ctx, connect.NewRequest(&phronv1.ListSandboxTemplateVersionsRequest{
+		TemplateId: templateID, PageSize: 50, PageToken: token,
+	}))
+	if err != nil {
+		return nil, err
+	}
+	return res.Msg, nil
+}
+
+// getTemplateVersion reads one version by id. The newest versions come first, so a version just published is on the
+// first page.
+func getTemplateVersion(ctx context.Context, c *Clients, templateID, versionID string) (*phronv1.SandboxTemplateVersion, error) {
+	page, err := templateVersionPage(ctx, c, templateID, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range page.GetVersions() {
+		if v.GetId() == versionID {
+			return v, nil
+		}
+	}
+	return nil, errNotFound("the template version")
+}
+
+// templateVersionByNumber reads the version with a number, through the pages, and is nil when there is none.
+func templateVersionByNumber(ctx context.Context, c *Clients, templateID string, number int32) (*phronv1.SandboxTemplateVersion, error) {
+	token := ""
+	for {
+		page, err := templateVersionPage(ctx, c, templateID, token)
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range page.GetVersions() {
+			if v.GetNumber() == number {
+				return v, nil
+			}
+		}
+		token = page.GetNextPageToken()
+		if token == "" {
+			return nil, nil
+		}
+	}
+}
+
+// waitVersionPublished polls the version until it is PUBLISHED, which is when Sandboxes can start from it. A version
+// that ends FAILED is an error that carries the API's reason.
+func (r *sandboxTemplateResource) waitVersionPublished(ctx context.Context, templateID, versionID string) (*phronv1.SandboxTemplateVersion, error) {
+	return awaitState(ctx, "the template version to be published", templateTimeout,
+		func(ctx context.Context) (*phronv1.SandboxTemplateVersion, error) {
+			return getTemplateVersion(ctx, r.clients, templateID, versionID)
+		},
+		func(v *phronv1.SandboxTemplateVersion) (bool, error) {
+			switch v.GetState() {
+			case phronv1.SandboxTemplateVersionState_SANDBOX_TEMPLATE_VERSION_STATE_PUBLISHED:
+				return true, nil
+			case phronv1.SandboxTemplateVersionState_SANDBOX_TEMPLATE_VERSION_STATE_FAILED:
+				return false, fmt.Errorf("version %d of the template failed: %s", v.GetNumber(), v.GetFailureMessage())
+			}
+			return false, nil
+		})
+}
+
+func (r *sandboxTemplateResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var m sandboxTemplateModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	requestID, err := newRequestID()
+	if err != nil {
+		addErr(&resp.Diagnostics, "Creating the Sandbox Template failed", err)
+		return
+	}
+	settings := templateSettings(&m)
+	var (
+		tpl *phronv1.SandboxTemplate
+		ver *phronv1.SandboxTemplateVersion
+	)
+	if isDockerfile(&m) {
+		body := &phronv1.BuildSandboxTemplateRequest{
+			Settings:    settings,
+			Dockerfile:  &phronv1.SandboxTemplateDockerfile{Dockerfile: m.Dockerfile.ValueString()},
+			WorkspaceId: m.WorkspaceID.ValueString(),
+			RequestId:   requestID,
+		}
+		err = retryUnavailable(ctx, func() error {
+			res, err := r.clients.Sandbox.BuildSandboxTemplate(ctx, connect.NewRequest(body))
+			if err == nil {
+				tpl, ver = res.Msg.GetTemplate(), res.Msg.GetVersion()
+			}
+			return err
+		})
+	} else {
+		body := &phronv1.CreateSandboxTemplateRequest{
+			Settings:    settings,
+			Image:       imageSource(&m),
+			WorkspaceId: m.WorkspaceID.ValueString(),
+			RequestId:   requestID,
+		}
+		err = retryUnavailable(ctx, func() error {
+			res, err := r.clients.Sandbox.CreateSandboxTemplate(ctx, connect.NewRequest(body))
+			if err == nil {
+				tpl, ver = res.Msg.GetTemplate(), res.Msg.GetVersion()
+			}
+			return err
+		})
+	}
+	if err != nil {
+		addErr(&resp.Diagnostics, "Creating the Sandbox Template failed", err)
+		return
+	}
+	// The id is in state from here on: a version that fails leaves the template tainted, not orphaned.
+	applyTemplate(&m, tpl)
+	if _, err := r.waitVersionPublished(ctx, tpl.GetId(), ver.GetId()); err != nil {
+		addErr(&resp.Diagnostics, "Waiting for the Sandbox Template's version to be published failed", err)
+		saveState(ctx, &resp.State, &m, &resp.Diagnostics)
+		return
+	}
+	if gone, err := r.doRead(ctx, &m); err != nil || gone {
+		if err == nil {
+			err = errNotFound("the Sandbox Template")
+		}
+		addErr(&resp.Diagnostics, "Reading the Sandbox Template after its version was published failed", err)
+	}
+	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
+}
+
+// doRead refreshes the model from the API; gone is true when the template does not exist or is deleted. An imported
+// template has no source in its state: an image its newest version booted from is read back as the source, and a
+// Dockerfile build has none to read back.
+func (r *sandboxTemplateResource) doRead(ctx context.Context, m *sandboxTemplateModel) (gone bool, err error) {
+	res, err := r.clients.Sandbox.GetSandboxTemplate(ctx, connect.NewRequest(&phronv1.GetSandboxTemplateRequest{TemplateId: m.ID.ValueString()}))
+	if isNotFound(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	t := res.Msg.GetTemplate()
+	if t.GetDeletedAt() != nil {
+		return true, nil
+	}
+	applyTemplate(m, t)
+	if m.Image.IsNull() && m.Dockerfile.IsNull() && t.GetPublishedVersion() > 0 {
+		v, err := templateVersionByNumber(ctx, r.clients, t.GetId(), t.GetPublishedVersion())
+		if err != nil {
+			return false, err
+		}
+		if v != nil && v.GetBuildId() == "" && v.GetImage() != "" {
+			m.Image = types.StringValue(v.GetImage())
+		}
+	}
+	return false, nil
+}
+
+func (r *sandboxTemplateResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var m sandboxTemplateModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	gone, err := r.doRead(ctx, &m)
+	if err != nil {
+		addErr(&resp.Diagnostics, "Reading the Sandbox Template failed", err)
+		return
+	}
+	if gone {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+// Update publishes a version when the source changed, waits until it is published, and reads the template back. A
+// change to the registry username or password alone publishes nothing: the state takes the new value.
+func (r *sandboxTemplateResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var plan, prior sandboxTemplateModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	plan.ID = prior.ID
+	templateID := prior.ID.ValueString()
+	if !plan.Image.Equal(prior.Image) || !plan.Dockerfile.Equal(prior.Dockerfile) {
+		requestID, err := newRequestID()
+		if err != nil {
+			addErr(&resp.Diagnostics, "Publishing a version of the Sandbox Template failed", err)
+			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
+			return
+		}
+		body := &phronv1.PublishSandboxTemplateVersionRequest{TemplateId: templateID, RequestId: requestID}
+		if isDockerfile(&plan) {
+			body.Source = &phronv1.PublishSandboxTemplateVersionRequest_Dockerfile{Dockerfile: &phronv1.SandboxTemplateDockerfile{Dockerfile: plan.Dockerfile.ValueString()}}
+		} else {
+			body.Source = &phronv1.PublishSandboxTemplateVersionRequest_Image{Image: imageSource(&plan)}
+		}
+		var ver *phronv1.SandboxTemplateVersion
+		err = retryUnavailable(ctx, func() error {
+			res, err := r.clients.Sandbox.PublishSandboxTemplateVersion(ctx, connect.NewRequest(body))
+			if err == nil {
+				ver = res.Msg.GetVersion()
+			}
+			return err
+		})
+		if err != nil {
+			addErr(&resp.Diagnostics, "Publishing a version of the Sandbox Template failed", err)
+			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
+			return
+		}
+		// The state keeps the prior source until the version is published, so a failed version is published again by
+		// the next apply.
+		if _, err := r.waitVersionPublished(ctx, templateID, ver.GetId()); err != nil {
+			addErr(&resp.Diagnostics, "Waiting for the Sandbox Template's new version to be published failed", err)
+			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
+			return
+		}
+	}
+	gone, err := r.doRead(ctx, &plan)
+	if err == nil && gone {
+		err = errNotFound("the Sandbox Template")
+	}
+	if err != nil {
+		addErr(&resp.Diagnostics, "Reading the Sandbox Template after the update failed", err)
+	}
+	saveState(ctx, &resp.State, &plan, &resp.Diagnostics)
+}
+
+// Delete deletes the template. No Sandbox can start from it afterwards; the Sandboxes that run from it are not changed.
+// A template already deleted is gone.
+func (r *sandboxTemplateResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var m sandboxTemplateModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	err := retryUnavailable(ctx, func() error {
+		_, err := r.clients.Sandbox.DeleteSandboxTemplate(ctx, connect.NewRequest(&phronv1.DeleteSandboxTemplateRequest{TemplateId: m.ID.ValueString()}))
+		return err
+	})
+	if err != nil && !isNotFound(err) {
+		addErr(&resp.Diagnostics, "Deleting the Sandbox Template failed", err)
+	}
+}
+
+func (r *sandboxTemplateResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}

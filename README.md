@@ -42,7 +42,8 @@ terraform init && terraform apply
 | `phron_ssh_key` | A saved SSH public key that Servers install at first boot. |
 | `phron_ipv4_address` | A public IPv4 address held by a Workspace in one Location, billed for every hour it is held. Attach it to a Server with `server_id` (in place; detach by removing it), set its reverse DNS name, destroy it to delete it for good. `phron_server.new_ipv4_addresses` buys addresses with the Server. |
 | `phron_workspace` | A Workspace: the unit that holds billable resources and is paid by one billing account. It has a name, your own `external_ref`, optional Server and vCPU limits and a `suspended` switch (a suspended Workspace's Servers answer nothing on the network); the default Workspace cannot be deleted. |
-| `phron_sandbox` | A Sandbox: an isolated Linux environment started from a Sandbox Template in a Location, waited for until it is running. Its timeouts change in place; its template, template version, Location, Workspace, tier and size replace it when changed. A Sandbox Template resource is not in the provider yet. |
+| `phron_sandbox` | A Sandbox: an isolated Linux environment started from a Sandbox Template in a Location, waited for until it is running. Its timeouts change in place; its template, template version, Location, Workspace and size replace it when changed. |
+| `phron_sandbox_template` | A Sandbox Template: the OCI image or Dockerfile Sandboxes start from, with their class, size and idle timeout. Creating it waits until its first version is published; changing `image` or `dockerfile` publishes a new version in place. |
 | `phron_storage_bucket` | An S3-compatible bucket, optionally with Object Lock and a size limit. |
 | `phron_storage_bucket_limit` | The size limit of an existing bucket (use instead of `limit_bytes` on the bucket, not together). |
 | `phron_storage_key` | A Storage Access Key. |

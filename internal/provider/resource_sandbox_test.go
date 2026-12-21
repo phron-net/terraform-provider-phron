@@ -33,7 +33,6 @@ func TestPlanApplySandbox(t *testing.T) {
 				resource.TestCheckResourceAttr(sandboxAddr, "state", "running"),
 				resource.TestCheckResourceAttr(sandboxAddr, "state_reason", "none"),
 				resource.TestCheckResourceAttr(sandboxAddr, "template_version", "1"),
-				resource.TestCheckResourceAttr(sandboxAddr, "tier", "standard"),
 				resource.TestCheckResourceAttr(sandboxAddr, "vcpus", "1"),
 				resource.TestCheckResourceAttr(sandboxAddr, "memory_gib", "2"),
 				resource.TestCheckResourceAttr(sandboxAddr, "workspace_id", "ws-default"),
@@ -90,32 +89,26 @@ func TestPlanApplySandbox(t *testing.T) {
 	}
 }
 
-// A size and a tier are sent as given, a change of either replaces the Sandbox, and one without the other half of the
-// size is refused before any call.
-func TestPlanApplySandboxSizeAndTier(t *testing.T) {
+// A size is sent as given, a change of it replaces the Sandbox, and one without the other half of the size is refused
+// before any call.
+func TestPlanApplySandboxSize(t *testing.T) {
 	fake := newFakeSandboxService()
 	unitTest(t, testAPI{Sandbox: fake},
 		resource.TestStep{
-			Config: sandboxConfig("  tier       = \"dedicated\"\n  vcpus      = 4\n  memory_gib = 8"),
+			Config: sandboxConfig("  vcpus      = 4\n  memory_gib = 8"),
 			Check: resource.ComposeAggregateTestCheckFunc(
-				resource.TestCheckResourceAttr(sandboxAddr, "tier", "dedicated"),
 				resource.TestCheckResourceAttr(sandboxAddr, "vcpus", "4"),
 				resource.TestCheckResourceAttr(sandboxAddr, "memory_gib", "8"),
 			),
 		},
 		resource.TestStep{
-			Config:           sandboxConfig("  tier       = \"dedicated\"\n  vcpus      = 2\n  memory_gib = 8"),
+			Config:           sandboxConfig("  vcpus      = 2\n  memory_gib = 8"),
 			ConfigPlanChecks: expectReplace(sandboxAddr),
 		},
 		resource.TestStep{
 			Config:      sandboxConfig("  vcpus = 2"),
 			PlanOnly:    true,
 			ExpectError: regexp.MustCompile(`(?s)vcpus.*memory_gib`),
-		},
-		resource.TestStep{
-			Config:      sandboxConfig("  tier = \"huge\""),
-			PlanOnly:    true,
-			ExpectError: regexp.MustCompile(`tier`),
 		},
 	)
 }

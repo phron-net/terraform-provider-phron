@@ -1,0 +1,193 @@
+package provider
+
+import (
+	"fmt"
+	"regexp"
+	"testing"
+
+	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
+)
+
+const templateAddr = "phron_sandbox_template.agent"
+
+// templateConfig is one phron_sandbox_template named "agent-base" of 2 vCPUs and 4 GiB, with the source and the extra
+// arguments.
+func templateConfig(source, args string) string {
+	return fmt.Sprintf("resource \"phron_sandbox_template\" \"agent\" {\n  name       = \"agent-base\"\n  vcpus      = 2\n  memory_gib = 4\n%s\n%s\n}\n", source, args)
+}
+
+func imageSourceConfig(ref string) string {
+	return fmt.Sprintf("  image = %q", ref)
+}
+
+// A template is created from an image and waited for until its version is published; a new image publishes a version
+// in place, so the id stays and published_version moves; import reads the image back; a size change replaces it; and
+// destroy deletes it.
+func TestPlanApplySandboxTemplate(t *testing.T) {
+	fake := newFakeSandboxService()
+	var firstID string
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{
+			Config: templateConfig(imageSourceConfig("ghcr.io/example/agent:1.4"), ""),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(templateAddr, "published_version", "1"),
+				resource.TestCheckResourceAttr(templateAddr, "class", "code"),
+				resource.TestCheckResourceAttr(templateAddr, "idle_timeout_seconds", "600"),
+				resource.TestCheckResourceAttr(templateAddr, "workspace_id", "ws-default"),
+				resource.TestCheckResourceAttr(templateAddr, "vcpus", "2"),
+				resource.TestCheckResourceAttr(templateAddr, "memory_gib", "4"),
+				func(s *terraform.State) error {
+					firstID = s.RootModule().Resources[templateAddr].Primary.ID
+					return nil
+				},
+			),
+		},
+		resource.TestStep{
+			Config:           templateConfig(imageSourceConfig("ghcr.io/example/agent:1.5"), ""),
+			ConfigPlanChecks: expectUpdate(templateAddr),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(templateAddr, "published_version", "2"),
+				resource.TestCheckResourceAttrWith(templateAddr, "id", func(v string) error {
+					if v != firstID {
+						return fmt.Errorf("a new image made a new template: %s, was %s", v, firstID)
+					}
+					return nil
+				}),
+			),
+		},
+		resource.TestStep{
+			ResourceName:      templateAddr,
+			ImportState:       true,
+			ImportStateVerify: true,
+		},
+		resource.TestStep{
+			Config:           templateConfig(imageSourceConfig("ghcr.io/example/agent:1.5"), "  vcpus = 8"),
+			ConfigPlanChecks: expectReplace(templateAddr),
+			Check:            resource.TestCheckResourceAttr(templateAddr, "vcpus", "8"),
+		},
+	)
+	if n := fake.liveTemplates(); n != 0 {
+		t.Fatalf("%d templates are left after the destroy", n)
+	}
+}
+
+// A Dockerfile is built, and a new Dockerfile publishes a version in place.
+func TestPlanApplySandboxTemplateFromDockerfile(t *testing.T) {
+	fake := newFakeSandboxService()
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{
+			Config: templateConfig("  dockerfile = \"FROM debian:13\"", ""),
+			Check:  resource.TestCheckResourceAttr(templateAddr, "published_version", "1"),
+		},
+		resource.TestStep{
+			Config:           templateConfig("  dockerfile = \"FROM debian:13\\nRUN true\"", ""),
+			ConfigPlanChecks: expectUpdate(templateAddr),
+			Check:            resource.TestCheckResourceAttr(templateAddr, "published_version", "2"),
+		},
+	)
+	if n := fake.liveTemplates(); n != 0 {
+		t.Fatalf("%d templates are left after the destroy", n)
+	}
+}
+
+// A version that ends FAILED is an error with the API's reason; the template stays in the state, so the destroy after
+// the failed apply deletes it.
+func TestPlanApplySandboxTemplateFailedVersion(t *testing.T) {
+	fake := newFakeSandboxService()
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{
+			Config:      templateConfig(imageSourceConfig("ghcr.io/example/broken:1"), ""),
+			ExpectError: regexp.MustCompile(`version 1 of the template failed: the image cannot be pulled`),
+		},
+	)
+	if n := fake.liveTemplates(); n != 0 {
+		t.Fatalf("%d templates are left after the failed create was destroyed", n)
+	}
+}
+
+// The source and the registry credentials are checked before any call.
+func TestPlanApplySandboxTemplateValidation(t *testing.T) {
+	fake := newFakeSandboxService()
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{
+			Config:      templateConfig("  image = \"img:1\"\n  dockerfile = \"FROM debian:13\"", ""),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`one \(and only one\) of`),
+		},
+		resource.TestStep{
+			Config:      templateConfig("  dockerfile = \"FROM debian:13\"", "  registry_username = \"robot\""),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`registry_username.*dockerfile|dockerfile.*registry_username`),
+		},
+		resource.TestStep{
+			Config:      templateConfig(imageSourceConfig("img:1"), "  registry_username = \"robot\""),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`must be configured together`),
+		},
+	)
+	if n := fake.liveTemplates() + fake.live(); n != 0 {
+		t.Fatalf("a refused configuration reached the API: %d objects", n)
+	}
+}
+
+// The agent deployment: a Sandbox names the template's published_version. Publishing a new image moves the template to
+// version 2 in place, and the Sandbox that runs version 1 is replaced to run version 2. Destroy removes both.
+func TestPlanApplySandboxTemplateAndSandbox(t *testing.T) {
+	fake := newFakeSandboxService()
+	const sandboxConfigAddr = "phron_sandbox.agent"
+	config := func(ref string) string {
+		return fmt.Sprintf(`resource "phron_sandbox_template" "agent" {
+  name       = "agent-base"
+  vcpus      = 2
+  memory_gib = 4
+  image      = %q
+}
+
+resource "phron_sandbox" "agent" {
+  name             = "agent"
+  template_id      = phron_sandbox_template.agent.id
+  template_version = phron_sandbox_template.agent.published_version
+  location         = "loc-1"
+}
+`, ref)
+	}
+	var firstSandboxID string
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{
+			Config: config("ghcr.io/example/agent:1.4"),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(sandboxConfigAddr, "template_version", "1"),
+				resource.TestCheckResourceAttr(sandboxConfigAddr, "state", "running"),
+				func(s *terraform.State) error {
+					firstSandboxID = s.RootModule().Resources[sandboxConfigAddr].Primary.ID
+					return nil
+				},
+			),
+		},
+		resource.TestStep{
+			Config: config("ghcr.io/example/agent:1.5"),
+			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+				plancheck.ExpectResourceAction(templateAddr, plancheck.ResourceActionUpdate),
+				plancheck.ExpectResourceAction(sandboxConfigAddr, plancheck.ResourceActionDestroyBeforeCreate),
+			}},
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(templateAddr, "published_version", "2"),
+				resource.TestCheckResourceAttr(sandboxConfigAddr, "template_version", "2"),
+				resource.TestCheckResourceAttrWith(sandboxConfigAddr, "id", func(v string) error {
+					if v == firstSandboxID {
+						return fmt.Errorf("a new template version kept the Sandbox %s", v)
+					}
+					return nil
+				}),
+			),
+		},
+	)
+	if n := fake.live(); n != 0 {
+		t.Fatalf("%d Sandboxes are left after the destroy", n)
+	}
+	if n := fake.liveTemplates(); n != 0 {
+		t.Fatalf("%d templates are left after the destroy", n)
+	}
+}

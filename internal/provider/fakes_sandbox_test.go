@@ -33,10 +33,21 @@ type fakeSandboxService struct {
 	refuseLocation string
 	// quarantineOnCreate makes a created Sandbox end QUARANTINED instead of RUNNING.
 	quarantineOnCreate bool
+
+	// The Sandbox Templates and their versions (see fakes_sandbox_template_test.go).
+	templates     map[string]*phronv1.SandboxTemplate
+	versions      map[string][]*phronv1.SandboxTemplateVersion
+	templateByReq map[string]string
+	nextTemplate  int
+	nextVersion   int
 }
 
 func newFakeSandboxService() *fakeSandboxService {
-	return &fakeSandboxService{sandboxes: map[string]*phronv1.Sandbox{}, byRequest: map[string]*phronv1.Sandbox{}, newestVersion: 1}
+	return &fakeSandboxService{
+		sandboxes: map[string]*phronv1.Sandbox{}, byRequest: map[string]*phronv1.Sandbox{}, newestVersion: 1,
+		templates: map[string]*phronv1.SandboxTemplate{}, versions: map[string][]*phronv1.SandboxTemplateVersion{},
+		templateByReq: map[string]string{},
+	}
 }
 
 func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Request[phronv1.CreateSandboxRequest]) (*connect.Response[phronv1.CreateSandboxResponse], error) {
@@ -58,10 +69,6 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 	if m.GetSize() != nil {
 		size = proto.Clone(m.GetSize()).(*phronv1.SandboxSize)
 	}
-	tier := phronv1.SandboxTier_SANDBOX_TIER_STANDARD
-	if m.GetTier() != phronv1.SandboxTier_SANDBOX_TIER_UNSPECIFIED {
-		tier = m.GetTier()
-	}
 	workspace := m.GetWorkspaceId()
 	if workspace == "" {
 		workspace = "ws-default"
@@ -75,7 +82,7 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 	}
 	sb := &phronv1.Sandbox{
 		Id: fmt.Sprintf("sb-%d", f.next), Name: m.GetName(), WorkspaceId: workspace, Location: m.GetLocation(),
-		TemplateId: m.GetTemplateId(), TemplateVersion: version, Tier: tier, Size: size,
+		TemplateId: m.GetTemplateId(), TemplateVersion: version, Size: size,
 		State: phronv1.SandboxState_SANDBOX_STATE_CREATING, StateReason: phronv1.SandboxStateReason_SANDBOX_STATE_REASON_NONE,
 		IdleTimeoutSeconds: idle, PausedRetentionSeconds: retention, CreatedAt: timestamppb.Now(),
 	}

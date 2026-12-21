@@ -3,12 +3,12 @@
 page_title: "phron_sandbox Resource - phron"
 subcategory: ""
 description: |-
-  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox is fixed at creation in its template, template version, Location, Workspace, tier and size: changing any of them replaces the Sandbox with a new one. 
+  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. 
 ---
 
 # phron_sandbox (Resource)
 
-A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox is fixed at creation in its template, template version, Location, Workspace, tier and size: changing any of them replaces the Sandbox with a new one. 
+A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. 
 
 ## Example Usage
 
@@ -45,7 +45,6 @@ resource "phron_sandbox" "agent" {
 - `memory_gib` (Number) Memory in GiB. Set together with `vcpus`, or both left out for the template's size. Changing it replaces the Sandbox.
 - `paused_retention_seconds` (Number) Seconds a paused Sandbox is kept, counted from the pause, 3600 to 31536000, or 0 to keep it until it is deleted. Left out, it is 2592000 (30 days). Changed in place.
 - `template_version` (Number) The number of the template version to start from, 1 for the first. Left out, the newest published version is used, and this attribute reports the number it used. Changing it replaces the Sandbox; a newer version of the template does not, until you set this to its number.
-- `tier` (String) The tier: `lite`, `standard` or `dedicated`. Left out, it is the template's tier. Changing it replaces the Sandbox.
 - `vcpus` (Number) Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. Changing it replaces the Sandbox.
 - `workspace_id` (String) The Workspace the Sandbox belongs to. Left out, it is the Organization's default Workspace. Changing it replaces the Sandbox.
 
