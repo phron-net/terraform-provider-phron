@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.44.2
+
+- The description of `phron_server` no longer says that destroying a Server deletes its disk backups for good. Destroying a Server leaves its disk backups restorable for seven days, and a new Server can start from one (`restore_from_disk_backup_id`); after that they are deleted. A Server deleted because the balance ran out loses its disk backups at once. Documentation only; no change to what the provider does.
+- Requires `github.com/phron-net/api` v0.103.0, unchanged from 0.44.1.
+
 ## 0.44.1
 
 - The `phron_server_bmc` example and its docs describe the virtual BMC's use for bare-metal provisioning tools without naming one. No change to what the provider does.
