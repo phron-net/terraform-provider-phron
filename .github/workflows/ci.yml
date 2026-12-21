@@ -6,6 +6,7 @@ on:
     # checks have passed on it, so its branches need this run.
     branches: [main, "renovate/**"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
