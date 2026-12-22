@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.45.0
 
 - New resource `phron_sandbox`: a Sandbox started from a Sandbox Template (`template_id`) in a Location, in a Workspace (`workspace_id`, default Workspace when left out), with optional `vcpus` and `memory_gib` (given together), `template_version` (the newest published version when left out; the attribute reports the number used), `idle_timeout_seconds`, `max_lifetime_seconds` and `paused_retention_seconds`. Creating waits until the Sandbox is running (a Sandbox that ends quarantined or deleted instead is an error and stays in the state tainted); destroying deletes it and its state and waits until it is gone. The name, template, template version, Location, Workspace and size are fixed at creation, so changing one replaces the Sandbox, which is how a new template version reaches a long-lived agent Sandbox; the three timeouts change in place, and removing `max_lifetime_seconds` removes the lifetime. `state` and `state_reason` follow the Sandbox as it pauses and resumes by itself and are not a difference to apply. Import by id.
 - New resource `phron_sandbox_template` and data source `phron_sandbox_template`: a Sandbox Template from an OCI image (`image`) or a Dockerfile of at most 64 KiB (`dockerfile`), with the class (`code`; `computer` is not available yet), `vcpus`, `memory_gib`, `idle_timeout_seconds` and default egress action (`egress_default`, `allow` or `deny`) its Sandboxes start with. Creating it waits until its first version is published; changing `image` or `dockerfile` publishes a new version in place, and `published_version` moves to its number. A private image is pulled with `registry_username` and a write-only `registry_password`. Import by id.
 - `phron_sandbox` takes an egress policy (`egress_default`, `egress_rules`) and a stable name (`stable_name`, `stable_name_auth`; `stable_name_url` and the sensitive `stable_name_token` are reported).
-- Requires `github.com/phron-net/api` TODO-API-VERSION (the Sandbox calls).
+- Requires `github.com/phron-net/api` v0.107.0 (the Sandbox calls).
 
 ## 0.44.2
 
