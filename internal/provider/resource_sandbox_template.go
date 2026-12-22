@@ -97,7 +97,7 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 				Optional:      true,
 				Computed:      true,
 				Default:       stringdefault.StaticString("code"),
-				Description:   "`code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel). Changing it replaces the template.",
+				Description:   "`code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel, not available yet). Changing it replaces the template.",
 				Validators:    []validator.String{stringvalidator.OneOf("code", "computer")},
 				PlanModifiers: replaceString,
 			},

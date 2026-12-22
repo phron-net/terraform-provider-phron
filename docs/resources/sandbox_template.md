@@ -36,7 +36,7 @@ resource "phron_sandbox_template" "agent" {
 
 ### Optional
 
-- `class` (String) `code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel). Changing it replaces the template.
+- `class` (String) `code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel, not available yet). Changing it replaces the template.
 - `dockerfile` (String) The Dockerfile the image is built from, at most 64 KiB, with no build context: `COPY` and `ADD` of your files fail the build. Set this or `image`. Changing it publishes a new version in place. Use `file("Dockerfile")` to read it from a file.
 - `egress_default` (String) `allow` (the default) or `deny`: what an outgoing connection of a Sandbox that starts from the template does when no rule of the Sandbox's own policy matches it. Changing it replaces the template.
 - `idle_timeout_seconds` (Number) Seconds without activity after which a Sandbox that starts from the template is paused; 600 (10 minutes) by default. Changing it replaces the template.
