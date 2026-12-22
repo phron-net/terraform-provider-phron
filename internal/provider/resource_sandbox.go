@@ -153,7 +153,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 			"state_reason": schema.StringAttribute{
 				Computed:    true,
-				Description: "Why the Sandbox is in its state, in a word the API gives (`none` while it is creating or running).",
+				Description: "Why the Sandbox is in its state, in a word the API gives: `none` (creating or running, or paused while a resume is under way), `requested` (you paused or deleted it), `idle_timeout`, `balance_used_up`, `location_full`, `phron` (Phron paused it), `lifetime_ended`, `retention_ended`, `start_failed`, `account_closed`, `under_review`, `interrupted` (a failure on Phron's side stopped it), `balance_stopped`, `suspended` (the Organization is suspended), `unavailable` (Sandboxes are not available for your account at present) or `resume_failed` (a resume could not run: it stays paused and keeps its files). A reason this version of the provider does not know reads as `unspecified`.",
 			},
 			"created_at": schema.StringAttribute{
 				Computed:      true,

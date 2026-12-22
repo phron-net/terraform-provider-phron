@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.45.1
+
+- `phron_sandbox` reports `state_reason = "resume_failed"` for a paused Sandbox whose resume could not run; it stays paused and keeps its files. 0.45.0 reports it as `unspecified`.
+- The description of `state_reason` lists every value and what it means.
+- Requires `github.com/phron-net/api` v0.111.0.
+
 ## 0.45.0
 
 - New resource `phron_sandbox`: a Sandbox started from a Sandbox Template (`template_id`) in a Location, in a Workspace (`workspace_id`, default Workspace when left out), with optional `vcpus` and `memory_gib` (given together), `template_version` (the newest published version when left out; the attribute reports the number used), `idle_timeout_seconds`, `max_lifetime_seconds` and `paused_retention_seconds`. Creating waits until the Sandbox is running (a Sandbox that ends quarantined or deleted instead is an error and stays in the state tainted); destroying deletes it and its state and waits until it is gone. The name, template, template version, Location, Workspace and size are fixed at creation, so changing one replaces the Sandbox, which is how a new template version reaches a long-lived agent Sandbox; the three timeouts change in place, and removing `max_lifetime_seconds` removes the lifetime. `state` and `state_reason` follow the Sandbox as it pauses and resumes by itself and are not a difference to apply. Import by id.

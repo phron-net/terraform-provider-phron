@@ -59,7 +59,7 @@ resource "phron_sandbox" "agent" {
 - `stable_name_token` (String, Sensitive) The token of a `bearer_token` stable name. Null with `api_key`, and after an import.
 - `stable_name_url` (String) The stable name's address.
 - `state` (String) `creating`, `running`, `paused`, `quarantined`, `deleting` or `deleted`, as the API reports it when the Sandbox is read. A Sandbox pauses when it is idle, so this changes outside Terraform.
-- `state_reason` (String) Why the Sandbox is in its state, in a word the API gives (`none` while it is creating or running).
+- `state_reason` (String) Why the Sandbox is in its state, in a word the API gives: `none` (creating or running, or paused while a resume is under way), `requested` (you paused or deleted it), `idle_timeout`, `balance_used_up`, `location_full`, `phron` (Phron paused it), `lifetime_ended`, `retention_ended`, `start_failed`, `account_closed`, `under_review`, `interrupted` (a failure on Phron's side stopped it), `balance_stopped`, `suspended` (the Organization is suspended), `unavailable` (Sandboxes are not available for your account at present) or `resume_failed` (a resume could not run: it stays paused and keeps its files). A reason this version of the provider does not know reads as `unspecified`.
 
 <a id="nestedatt--egress_rules"></a>
 ### Nested Schema for `egress_rules`
