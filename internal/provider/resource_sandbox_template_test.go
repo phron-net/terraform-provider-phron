@@ -3,6 +3,7 @@ package provider
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -64,7 +65,7 @@ func TestPlanApplySandboxTemplate(t *testing.T) {
 			ImportStateVerify: true,
 		},
 		resource.TestStep{
-			Config:           templateConfig(imageSourceConfig("ghcr.io/example/agent:1.5"), "  vcpus = 8"),
+			Config:           strings.Replace(templateConfig(imageSourceConfig("ghcr.io/example/agent:1.5"), ""), "vcpus      = 2", "vcpus      = 8", 1),
 			ConfigPlanChecks: expectReplace(templateAddr),
 			Check:            resource.TestCheckResourceAttr(templateAddr, "vcpus", "8"),
 		},
@@ -127,7 +128,7 @@ func TestPlanApplySandboxTemplateValidation(t *testing.T) {
 		resource.TestStep{
 			Config:      templateConfig("  image = \"img:1\"\n  dockerfile = \"FROM debian:13\"", ""),
 			PlanOnly:    true,
-			ExpectError: regexp.MustCompile(`one \(and only one\) of`),
+			ExpectError: regexp.MustCompile(`Exactly one of these attributes must be configured`),
 		},
 		resource.TestStep{
 			Config:      templateConfig("  dockerfile = \"FROM debian:13\"", "  registry_username = \"robot\""),

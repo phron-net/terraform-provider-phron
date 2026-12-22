@@ -3,7 +3,7 @@
 page_title: "phron_sandbox_template Resource - phron"
 subcategory: ""
 description: |-
-  A Phron Sandbox Template: the image or Dockerfile Sandboxes start from, with the class, size and idle timeout they start with. Its settings are fixed at creation, so changing one replaces the template. Changing `image` or `dockerfile` publishes a new version in place: Sandboxes that run an older version are not changed, and `published_version` moves to the new number, which a `phron_sandbox` names as its `template_version` to move to it. Creating or publishing waits until the version is published; a version that fails is an error.
+  A Phron Sandbox Template: the image or Dockerfile Sandboxes start from, with the class, size and idle timeout they start with. Its settings are fixed at creation, so changing one replaces the template. Changing image or dockerfile publishes a new version in place: Sandboxes that run an older version are not changed, and published_version moves to the new number, which a phron_sandbox names as its template_version to move to it. Creating or publishing waits until the version is published; a version that fails is an error.
 ---
 
 # phron_sandbox_template (Resource)

@@ -110,6 +110,11 @@ func TestPlanApplySandboxSize(t *testing.T) {
 			PlanOnly:    true,
 			ExpectError: regexp.MustCompile(`(?s)vcpus.*memory_gib`),
 		},
+		// The destroy after the steps runs with the last step's configuration, which must be one Terraform accepts.
+		resource.TestStep{
+			Config:   sandboxConfig("  vcpus      = 2\n  memory_gib = 8"),
+			PlanOnly: true,
+		},
 	)
 }
 
