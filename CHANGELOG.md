@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A create of a `phron_sandbox` or `phron_sandbox_template` that ends without an answer (a lost connection, a timeout, an interrupted apply) is asked once more with the same request id. If the platform made it, it is in the state, tainted, with its id in the error; if it still does not answer, the error says that one may exist and how to find it.
+- A create of a `phron_sandbox` or `phron_sandbox_template` that ends without an answer (a lost connection, a timeout, an interrupted apply) is asked once more with the same request id. What the create made is kept in the state, tainted, with its id in the error, unless the platform has already removed it; if it still does not answer, the error says that one may exist and how to find it.
 - The error of a create that leaves a Sandbox in the state says that the Sandbox exists, is billed, and is replaced by the next apply.
 
 ## 0.45.1
