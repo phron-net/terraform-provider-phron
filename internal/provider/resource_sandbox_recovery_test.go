@@ -48,6 +48,51 @@ func TestPlanApplySandboxAnswerLost(t *testing.T) {
 	}
 }
 
+// onlyTheLostAnswer matches a diagnostic that ends with the first call's error: nothing is said after it, so nothing
+// is claimed to exist or to be billed.
+var onlyTheLostAnswer = regexp.MustCompile(`the\s+answer\s+was\s+lost\s*$`)
+
+// newAfterRemoved checks that the create after a removed one was sent with a new request id.
+func newAfterRemoved(t *testing.T, requests []string) {
+	t.Helper()
+	if len(requests) != 3 || requests[1] != requests[0] || requests[2] == requests[0] {
+		t.Fatalf("request ids %v, want the first twice and then a new one", requests)
+	}
+}
+
+// A repeat that answers with a Sandbox already removed keeps nothing in the state, and the next apply makes a new one.
+func TestPlanApplySandboxAnswerLostAndRemoved(t *testing.T) {
+	fake := newFakeSandboxService()
+	fake.unanswered, fake.answersLost, fake.givesUp = connect.CodeUnknown, 1, true
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{Config: sandboxConfig(""), ExpectError: onlyTheLostAnswer},
+		resource.TestStep{
+			Config: sandboxConfig(""),
+			Check:  resource.TestCheckResourceAttr(sandboxAddr, "id", "sb-2"),
+		},
+	)
+	newAfterRemoved(t, fake.requests)
+	// Only the second Sandbox was in the state to destroy.
+	if fake.deletes != 1 {
+		t.Fatalf("%d Sandboxes were deleted, want 1", fake.deletes)
+	}
+}
+
+// The same for a Sandbox Template that is already deleted.
+func TestPlanApplySandboxTemplateAnswerLostAndDeleted(t *testing.T) {
+	fake := newFakeSandboxService()
+	fake.unanswered, fake.answersLost, fake.givesUp = connect.CodeUnknown, 1, true
+	config := templateConfig(imageSourceConfig("ghcr.io/example/agent:1"), "")
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{Config: config, ExpectError: onlyTheLostAnswer},
+		resource.TestStep{
+			Config: config,
+			Check:  resource.TestCheckResourceAttr("phron_sandbox_template.agent", "id", "tpl-2"),
+		},
+	)
+	newAfterRemoved(t, fake.requests)
+}
+
 // A create that stays unanswered says that a Sandbox may exist and how to find it.
 func TestPlanApplySandboxNeverAnswered(t *testing.T) {
 	fake := newFakeSandboxService()

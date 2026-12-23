@@ -28,6 +28,9 @@ func (f *fakeSandboxService) CreateSandboxTemplate(_ context.Context, req *conne
 		return nil, err
 	}
 	if err := f.lose(); err != nil {
+		if f.givesUp {
+			tpl.DeletedAt, f.givesUp = timestamppb.Now(), false
+		}
 		return nil, err
 	}
 	return connect.NewResponse(&phronv1.CreateSandboxTemplateResponse{Template: proto.Clone(tpl).(*phronv1.SandboxTemplate), Version: proto.Clone(v).(*phronv1.SandboxTemplateVersion)}), nil
@@ -43,6 +46,9 @@ func (f *fakeSandboxService) BuildSandboxTemplate(_ context.Context, req *connec
 		return nil, err
 	}
 	if err := f.lose(); err != nil {
+		if f.givesUp {
+			tpl.DeletedAt, f.givesUp = timestamppb.Now(), false
+		}
 		return nil, err
 	}
 	return connect.NewResponse(&phronv1.BuildSandboxTemplateResponse{Template: proto.Clone(tpl).(*phronv1.SandboxTemplate), Version: proto.Clone(v).(*phronv1.SandboxTemplateVersion)}), nil

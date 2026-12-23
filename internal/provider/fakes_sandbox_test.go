@@ -41,6 +41,9 @@ type fakeSandboxService struct {
 	// many creates, Sandbox or Sandbox Template, lose their answer after they took effect.
 	unanswered  connect.Code
 	answersLost int
+	// givesUp removes what a create made when its answer is lost, as the platform does with a Sandbox that could
+	// not start; the repeat of the request then answers with the removed one.
+	givesUp bool
 	// requests are the request ids of the creates that arrived, in order.
 	requests []string
 
@@ -111,6 +114,10 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 	f.sandboxes[sb.GetId()] = sb
 	f.byRequest[m.GetRequestId()] = sb
 	if err := f.lose(); err != nil {
+		if f.givesUp {
+			sb.State = phronv1.SandboxState_SANDBOX_STATE_DELETING
+			f.givesUp = false
+		}
 		return nil, err
 	}
 	return connect.NewResponse(&phronv1.CreateSandboxResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox)}), nil
