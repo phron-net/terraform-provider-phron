@@ -44,6 +44,8 @@ type fakeSandboxService struct {
 	// givesUp removes what a create made when its answer is lost, as the platform does with a Sandbox that could
 	// not start; the repeat of the request then answers with the removed one.
 	givesUp bool
+	// holds quarantines the Sandbox of a create whose answer is lost.
+	holds bool
 	// requests are the request ids of the creates that arrived, in order.
 	requests []string
 
@@ -117,6 +119,9 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 		if f.givesUp {
 			sb.State = phronv1.SandboxState_SANDBOX_STATE_DELETING
 			f.givesUp = false
+		}
+		if f.holds {
+			sb.State, f.holds = phronv1.SandboxState_SANDBOX_STATE_QUARANTINED, false
 		}
 		return nil, err
 	}

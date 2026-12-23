@@ -296,13 +296,20 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 				workspaceWords(m.WorkspaceID.ValueString()), m.Name.ValueString()))
 			return
 		}
-		// A create that the platform gave up on answers with a Sandbox on its way out, which leaves nothing to keep.
-		if !sandboxGone(created) {
-			applySandbox(&m, created)
-			addErrThen(&resp.Diagnostics, "Creating the Sandbox failed", err, sandboxLeft(created.GetId()))
-			saveState(ctx, &resp.State, &m, &resp.Diagnostics)
+		// The repeat can answer with a Sandbox the platform has removed since, which leaves nothing to keep.
+		if sandboxGone(created) {
+			addErrThen(&resp.Diagnostics, "Creating the Sandbox failed", err, fmt.Sprintf(
+				"The create did not succeed: the Sandbox %s was removed. The next apply makes a new one.", created.GetId()))
 			return
 		}
+		applySandbox(&m, created)
+		if created.GetState() == phronv1.SandboxState_SANDBOX_STATE_QUARANTINED {
+			addErr(&resp.Diagnostics, "Creating the Sandbox failed", err)
+		} else {
+			addErrThen(&resp.Diagnostics, "Creating the Sandbox failed", err, sandboxLeft(created.GetId()))
+		}
+		saveState(ctx, &resp.State, &m, &resp.Diagnostics)
+		return
 	}
 	if err != nil {
 		addErr(&resp.Diagnostics, "Creating the Sandbox failed", err)

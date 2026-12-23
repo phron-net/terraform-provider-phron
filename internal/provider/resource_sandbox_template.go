@@ -352,13 +352,17 @@ func (r *sandboxTemplateResource) Create(ctx context.Context, req resource.Creat
 				workspaceWords(m.WorkspaceID.ValueString()), m.Name.ValueString()))
 			return
 		}
-		if tpl.GetDeletedAt() == nil {
-			applyTemplate(&m, tpl)
-			addErrThen(&resp.Diagnostics, "Creating the Sandbox Template failed", err,
-				fmt.Sprintf("The Sandbox Template %s exists. The next apply replaces it, or delete it.", tpl.GetId()))
-			saveState(ctx, &resp.State, &m, &resp.Diagnostics)
+		// A template deleted since leaves nothing to keep.
+		if tpl.GetDeletedAt() != nil {
+			addErrThen(&resp.Diagnostics, "Creating the Sandbox Template failed", err, fmt.Sprintf(
+				"The create did not succeed: the Sandbox Template %s was removed. The next apply makes a new one.", tpl.GetId()))
 			return
 		}
+		applyTemplate(&m, tpl)
+		addErrThen(&resp.Diagnostics, "Creating the Sandbox Template failed", err,
+			fmt.Sprintf("The Sandbox Template %s exists. The next apply replaces it, or delete it.", tpl.GetId()))
+		saveState(ctx, &resp.State, &m, &resp.Diagnostics)
+		return
 	}
 	if err != nil {
 		addErr(&resp.Diagnostics, "Creating the Sandbox Template failed", err)

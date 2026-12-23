@@ -49,7 +49,7 @@ func TestPlanApplySandboxAnswerLost(t *testing.T) {
 }
 
 // onlyTheLostAnswer matches a diagnostic that ends with the first call's error: nothing is said after it, so nothing
-// is claimed to exist or to be billed.
+// is claimed to be billed or to be deletable.
 var onlyTheLostAnswer = regexp.MustCompile(`the\s+answer\s+was\s+lost\s*$`)
 
 // newAfterRemoved checks that the create after a removed one was sent with a new request id.
@@ -65,7 +65,11 @@ func TestPlanApplySandboxAnswerLostAndRemoved(t *testing.T) {
 	fake := newFakeSandboxService()
 	fake.unanswered, fake.answersLost, fake.givesUp = connect.CodeUnknown, 1, true
 	unitTest(t, testAPI{Sandbox: fake},
-		resource.TestStep{Config: sandboxConfig(""), ExpectError: onlyTheLostAnswer},
+		resource.TestStep{
+			Config: sandboxConfig(""),
+			ExpectError: wrapped("the answer was lost. The create did not succeed: the Sandbox sb-1 was removed. " +
+				"The next apply makes a new one."),
+		},
 		resource.TestStep{
 			Config: sandboxConfig(""),
 			Check:  resource.TestCheckResourceAttr(sandboxAddr, "id", "sb-2"),
@@ -84,13 +88,29 @@ func TestPlanApplySandboxTemplateAnswerLostAndDeleted(t *testing.T) {
 	fake.unanswered, fake.answersLost, fake.givesUp = connect.CodeUnknown, 1, true
 	config := templateConfig(imageSourceConfig("ghcr.io/example/agent:1"), "")
 	unitTest(t, testAPI{Sandbox: fake},
-		resource.TestStep{Config: config, ExpectError: onlyTheLostAnswer},
+		resource.TestStep{
+			Config: config,
+			ExpectError: wrapped("the answer was lost. The create did not succeed: the Sandbox Template tpl-1 was removed. " +
+				"The next apply makes a new one."),
+		},
 		resource.TestStep{
 			Config: config,
 			Check:  resource.TestCheckResourceAttr("phron_sandbox_template.agent", "id", "tpl-2"),
 		},
 	)
 	newAfterRemoved(t, fake.requests)
+}
+
+// A repeat that answers with a quarantined Sandbox keeps it in the state and does not say that it can be deleted.
+func TestPlanApplySandboxAnswerLostAndQuarantined(t *testing.T) {
+	fake := newFakeSandboxService()
+	fake.unanswered, fake.answersLost, fake.holds = connect.CodeUnknown, 1, true
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{Config: sandboxConfig(""), ExpectError: onlyTheLostAnswer},
+	)
+	if len(fake.requests) != 2 || fake.deletes != 1 {
+		t.Fatalf("%d creates and %d deletes, want 2 and 1", len(fake.requests), fake.deletes)
+	}
 }
 
 // A create that stays unanswered says that a Sandbox may exist and how to find it.
