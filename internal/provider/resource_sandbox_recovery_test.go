@@ -125,7 +125,8 @@ func TestPlanApplySandboxTaintedSaysItIsBilled(t *testing.T) {
 	unnamed.refuseStableName = true
 	unitTest(t, testAPI{Sandbox: unnamed},
 		resource.TestStep{
-			Config:      sandboxConfig(`  stable_name = "agent-api"`),
+			Config:      sandboxConfig(`  stable_name      = "agent-api"
+  stable_name_auth = "api_key"`),
 			ExpectError: wrapped("the name is taken. The Sandbox sb-1 exists and is billed. The next apply replaces it, or delete it."),
 		},
 	)
