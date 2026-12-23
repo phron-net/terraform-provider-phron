@@ -33,6 +33,16 @@ type fakeSandboxService struct {
 	refuseLocation string
 	// quarantineOnCreate makes a created Sandbox end QUARANTINED instead of RUNNING.
 	quarantineOnCreate bool
+	// pauseOnCreate makes a created Sandbox end PAUSED instead of RUNNING.
+	pauseOnCreate bool
+	// refuseStableName refuses every stable name.
+	refuseStableName bool
+	// unanswered is what a create whose answer is lost fails with (0: every create is answered); answersLost is how
+	// many creates, Sandbox or Sandbox Template, lose their answer after they took effect.
+	unanswered  connect.Code
+	answersLost int
+	// requests are the request ids of the creates that arrived, in order.
+	requests []string
 
 	// The Sandbox Templates and their versions (see fakes_sandbox_template_test.go).
 	templates     map[string]*phronv1.SandboxTemplate
@@ -54,7 +64,11 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	m := req.Msg
+	f.requests = append(f.requests, m.GetRequestId())
 	if prev, ok := f.byRequest[m.GetRequestId()]; ok {
+		if err := f.lose(); err != nil {
+			return nil, err
+		}
 		return connect.NewResponse(&phronv1.CreateSandboxResponse{Sandbox: proto.Clone(prev).(*phronv1.Sandbox)}), nil
 	}
 	if m.GetLocation() == f.refuseLocation {
@@ -96,7 +110,19 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 	}
 	f.sandboxes[sb.GetId()] = sb
 	f.byRequest[m.GetRequestId()] = sb
+	if err := f.lose(); err != nil {
+		return nil, err
+	}
 	return connect.NewResponse(&phronv1.CreateSandboxResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox)}), nil
+}
+
+// lose is the error of a create whose answer does not reach the caller, nil when the answer does.
+func (f *fakeSandboxService) lose() error {
+	if f.answersLost == 0 {
+		return nil
+	}
+	f.answersLost--
+	return connect.NewError(f.unanswered, errors.New("the answer was lost"))
 }
 
 // GetSandbox answers the Sandbox and moves it one step on: CREATING becomes RUNNING (or QUARANTINED), DELETING DELETED.
@@ -110,7 +136,9 @@ func (f *fakeSandboxService) GetSandbox(_ context.Context, req *connect.Request[
 	out := proto.Clone(sb).(*phronv1.Sandbox)
 	switch sb.GetState() {
 	case phronv1.SandboxState_SANDBOX_STATE_CREATING:
-		if f.quarantineOnCreate {
+		if f.pauseOnCreate {
+			sb.State = phronv1.SandboxState_SANDBOX_STATE_PAUSED
+		} else if f.quarantineOnCreate {
 			sb.State = phronv1.SandboxState_SANDBOX_STATE_QUARANTINED
 		} else {
 			sb.State = phronv1.SandboxState_SANDBOX_STATE_RUNNING
@@ -178,6 +206,9 @@ func (f *fakeSandboxService) SetSandboxStableName(_ context.Context, req *connec
 	sb, ok := f.sandboxes[m.GetSandboxId()]
 	if !ok {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such Sandbox"))
+	}
+	if f.refuseStableName {
+		return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("the name is taken"))
 	}
 	if sb.StableName != nil && sb.StableName.GetName() != m.GetName() {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the name is set once"))

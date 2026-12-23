@@ -22,8 +22,12 @@ func (f *fakeSandboxService) CreateSandboxTemplate(_ context.Context, req *conne
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	m := req.Msg
+	f.requests = append(f.requests, m.GetRequestId())
 	tpl, v, err := f.makeTemplate(m.GetRequestId(), m.GetSettings(), m.GetWorkspaceId(), m.GetImage().GetImage(), "")
 	if err != nil {
+		return nil, err
+	}
+	if err := f.lose(); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&phronv1.CreateSandboxTemplateResponse{Template: proto.Clone(tpl).(*phronv1.SandboxTemplate), Version: proto.Clone(v).(*phronv1.SandboxTemplateVersion)}), nil
@@ -33,8 +37,12 @@ func (f *fakeSandboxService) BuildSandboxTemplate(_ context.Context, req *connec
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	m := req.Msg
+	f.requests = append(f.requests, m.GetRequestId())
 	tpl, v, err := f.makeTemplate(m.GetRequestId(), m.GetSettings(), m.GetWorkspaceId(), "", m.GetDockerfile().GetDockerfile())
 	if err != nil {
+		return nil, err
+	}
+	if err := f.lose(); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&phronv1.BuildSandboxTemplateResponse{Template: proto.Clone(tpl).(*phronv1.SandboxTemplate), Version: proto.Clone(v).(*phronv1.SandboxTemplateVersion)}), nil
