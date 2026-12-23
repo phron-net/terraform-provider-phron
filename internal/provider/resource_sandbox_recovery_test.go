@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"regexp"
 	"strings"
 	"testing"
@@ -116,4 +117,18 @@ func TestPlanApplySandboxTemplateNeverAnswered(t *testing.T) {
 		},
 	)
 	sameRequest(t, fake.requests)
+}
+
+// The repeat runs although the first call's context ended.
+func TestAskAgainAfterCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	calls := 0
+	err := askAgain(ctx, func(ctx context.Context) error {
+		calls++
+		return ctx.Err()
+	})
+	if err != nil || calls != 1 {
+		t.Fatalf("askAgain after a cancel: %d calls, error %v", calls, err)
+	}
 }

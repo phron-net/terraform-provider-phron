@@ -96,8 +96,8 @@ func addNetworkAttributes(attrs map[string]schema.Attribute) {
 	attrs["stable_name"] = schema.StringAttribute{
 		Optional: true,
 		Description: "The Sandbox's stable name: it answers at `https://<name>.phronsandbox.com` on port 8080. 3 to 40 lowercase letters, " +
-			"digits and single hyphens, starting with a letter. A name is set once and is never given to another Sandbox, not even " +
-			"after this one is deleted: changing or removing it replaces the Sandbox, and the replacement needs a new name. Set together with `stable_name_auth`.",
+			"digits and single hyphens, starting with a letter. A name is set once: changing or removing it replaces the Sandbox. " +
+			"After a Sandbox is deleted, only a Sandbox of the same Workspace can take its name, so a replacement in the same Workspace may keep it. Set together with `stable_name_auth`.",
 		Validators: []validator.String{stringvalidator.LengthBetween(3, 40)},
 		PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplaceIf(func(_ context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
 			resp.RequiresReplace = !req.StateValue.IsNull() && !req.PlanValue.Equal(req.StateValue)

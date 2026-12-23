@@ -206,6 +206,16 @@ func getSandbox(ctx context.Context, c *Clients, id string) (*phronv1.Sandbox, e
 	return res.Msg.GetSandbox(), nil
 }
 
+// sandboxLeft is what a failed create says about the Sandbox it leaves in the state, tainted.
+func sandboxLeft(id string) string {
+	return fmt.Sprintf("The Sandbox %s exists and is billed. The next apply replaces it, or delete it.", id)
+}
+
+func sandboxGone(sb *phronv1.Sandbox) bool {
+	state := sb.GetState()
+	return state == phronv1.SandboxState_SANDBOX_STATE_DELETING || state == phronv1.SandboxState_SANDBOX_STATE_DELETED
+}
+
 // waitSandboxRunning polls the Sandbox until it is running. A Sandbox that ends up quarantined or deleted instead is
 // an error: it will not become running by itself. It returns the last answer, which the caller records even when
 // the wait fails.
@@ -269,14 +279,31 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 	name, auth := m.StableName, m.StableNameAuth
 	m.StableName, m.StableNameAuth = types.StringNull(), types.StringNull()
 	var created *phronv1.Sandbox
-	err = retryUnavailable(ctx, func() error {
+	create := func(ctx context.Context) error {
 		res, err := r.clients.Sandbox.CreateSandbox(ctx, connect.NewRequest(body))
 		if err != nil {
 			return err
 		}
 		created = res.Msg.GetSandbox()
 		return nil
-	})
+	}
+	err = retryUnavailable(ctx, func() error { return create(ctx) })
+	if unanswered(err) {
+		if askAgain(ctx, create) != nil {
+			addErrThen(&resp.Diagnostics, "Creating the Sandbox failed", err, fmt.Sprintf(
+				"A Sandbox may have been created, and is then billed. List the Sandboxes of %s and look for %q: delete it, "+
+					"or import it with terraform import phron_sandbox.<resource name> <Sandbox id>.",
+				workspaceWords(m.WorkspaceID.ValueString()), m.Name.ValueString()))
+			return
+		}
+		// A create that the platform gave up on answers with a Sandbox on its way out, which leaves nothing to keep.
+		if !sandboxGone(created) {
+			applySandbox(&m, created)
+			addErrThen(&resp.Diagnostics, "Creating the Sandbox failed", err, sandboxLeft(created.GetId()))
+			saveState(ctx, &resp.State, &m, &resp.Diagnostics)
+			return
+		}
+	}
 	if err != nil {
 		addErr(&resp.Diagnostics, "Creating the Sandbox failed", err)
 		return
@@ -284,20 +311,25 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 	// The id is in state from here on: a failed wait leaves the Sandbox tainted, not orphaned.
 	applySandbox(&m, created)
 	if last, err := r.waitSandboxRunning(ctx, created.GetId()); err != nil {
-		addErr(&resp.Diagnostics, "Waiting for the Sandbox to be running failed", err)
 		if last != nil {
 			applySandbox(&m, last)
+		}
+		// A quarantined Sandbox cannot be deleted, and a deleted one is not there: neither gets the sentence.
+		if sandboxGone(last) || last.GetState() == phronv1.SandboxState_SANDBOX_STATE_QUARANTINED {
+			addErr(&resp.Diagnostics, "Waiting for the Sandbox to be running failed", err)
+		} else {
+			addErrThen(&resp.Diagnostics, "Waiting for the Sandbox to be running failed", err, sandboxLeft(created.GetId()))
 		}
 	} else {
 		applySandbox(&m, last)
 		if !name.IsNull() {
 			m.StableName, m.StableNameAuth = name, auth
 			if err := r.setStableName(ctx, created.GetId(), &m); err != nil {
-				addErr(&resp.Diagnostics, "Setting the Sandbox's stable name failed", err)
+				addErrThen(&resp.Diagnostics, "Setting the Sandbox's stable name failed", err, sandboxLeft(created.GetId()))
 				m.StableName, m.StableNameAuth = types.StringNull(), types.StringNull()
 			}
 			if sb, err := getSandbox(ctx, r.clients, created.GetId()); err != nil {
-				addErr(&resp.Diagnostics, "Reading the Sandbox after naming it failed", err)
+				addErrThen(&resp.Diagnostics, "Reading the Sandbox after naming it failed", err, sandboxLeft(created.GetId()))
 			} else {
 				applySandbox(&m, sb)
 			}

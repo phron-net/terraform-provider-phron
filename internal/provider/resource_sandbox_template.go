@@ -311,6 +311,8 @@ func (r *sandboxTemplateResource) Create(ctx context.Context, req resource.Creat
 	var (
 		tpl *phronv1.SandboxTemplate
 		ver *phronv1.SandboxTemplateVersion
+		// create sends the request, with the same request id each time.
+		create func(ctx context.Context) error
 	)
 	if isDockerfile(&m) {
 		body := &phronv1.BuildSandboxTemplateRequest{
@@ -319,13 +321,13 @@ func (r *sandboxTemplateResource) Create(ctx context.Context, req resource.Creat
 			WorkspaceId: m.WorkspaceID.ValueString(),
 			RequestId:   requestID,
 		}
-		err = retryUnavailable(ctx, func() error {
+		create = func(ctx context.Context) error {
 			res, err := r.clients.Sandbox.BuildSandboxTemplate(ctx, connect.NewRequest(body))
 			if err == nil {
 				tpl, ver = res.Msg.GetTemplate(), res.Msg.GetVersion()
 			}
 			return err
-		})
+		}
 	} else {
 		body := &phronv1.CreateSandboxTemplateRequest{
 			Settings:    settings,
@@ -333,13 +335,30 @@ func (r *sandboxTemplateResource) Create(ctx context.Context, req resource.Creat
 			WorkspaceId: m.WorkspaceID.ValueString(),
 			RequestId:   requestID,
 		}
-		err = retryUnavailable(ctx, func() error {
+		create = func(ctx context.Context) error {
 			res, err := r.clients.Sandbox.CreateSandboxTemplate(ctx, connect.NewRequest(body))
 			if err == nil {
 				tpl, ver = res.Msg.GetTemplate(), res.Msg.GetVersion()
 			}
 			return err
-		})
+		}
+	}
+	err = retryUnavailable(ctx, func() error { return create(ctx) })
+	if unanswered(err) {
+		if askAgain(ctx, create) != nil {
+			addErrThen(&resp.Diagnostics, "Creating the Sandbox Template failed", err, fmt.Sprintf(
+				"A Sandbox Template may have been created. List the Sandbox Templates of %s and look for %q: delete it, "+
+					"or import it with terraform import phron_sandbox_template.<resource name> <Sandbox Template id>.",
+				workspaceWords(m.WorkspaceID.ValueString()), m.Name.ValueString()))
+			return
+		}
+		if tpl.GetDeletedAt() == nil {
+			applyTemplate(&m, tpl)
+			addErrThen(&resp.Diagnostics, "Creating the Sandbox Template failed", err,
+				fmt.Sprintf("The Sandbox Template %s exists. The next apply replaces it, or delete it.", tpl.GetId()))
+			saveState(ctx, &resp.State, &m, &resp.Diagnostics)
+			return
+		}
 	}
 	if err != nil {
 		addErr(&resp.Diagnostics, "Creating the Sandbox Template failed", err)

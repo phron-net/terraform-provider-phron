@@ -21,6 +21,7 @@ import (
 var (
 	pollInterval     = 5 * time.Second
 	retryDelay       = 2 * time.Second
+	askAgainTimeout  = 10 * time.Second
 	serverTimeout    = 20 * time.Minute
 	storageTimeout   = 15 * time.Minute
 	maxRetryAttempts = 4
@@ -86,6 +87,41 @@ func retryUnavailable(ctx context.Context, f func() error) error {
 		}
 	}
 	return err
+}
+
+// unanswered reports whether err leaves open whether the call took effect: the connection, the deadline or the
+// server failed, as opposed to a refusal of the request.
+func unanswered(err error) bool {
+	if err == nil || isAuthFailure(err) {
+		return false
+	}
+	switch connect.CodeOf(err) {
+	case connect.CodeUnavailable, connect.CodeDeadlineExceeded, connect.CodeCanceled, connect.CodeUnknown, connect.CodeInternal:
+		return true
+	}
+	return false
+}
+
+// askAgain repeats a create that ended without an answer, to learn what it made. f must send the same request id, so
+// that the repeat answers with what the first call created. It has a short context of its own: the first call may have
+// ended because ctx did.
+func askAgain(ctx context.Context, f func(ctx context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), askAgainTimeout)
+	defer cancel()
+	return retryUnavailable(ctx, func() error { return f(ctx) })
+}
+
+// addErrThen is addErr with a sentence after the error that says what to do about it.
+func addErrThen(d *diag.Diagnostics, summary string, err error, then string) {
+	d.AddError(summary, strings.TrimSuffix(describe(err), ".")+". "+then)
+}
+
+// workspaceWords names the Workspace a create was sent to.
+func workspaceWords(id string) string {
+	if id == "" {
+		return "the default Workspace"
+	}
+	return "the Workspace " + id
 }
 
 // errWaitTimedOut is wrapped by the error pollUntil returns when its timeout passes.
