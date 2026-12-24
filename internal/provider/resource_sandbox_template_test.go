@@ -205,3 +205,31 @@ resource "phron_sandbox" "agent" {
 		t.Fatalf("%d templates are left after the destroy", n)
 	}
 }
+
+// A template takes File Systems for its Sandboxes; another list replaces it, the same list written differently does
+// not, and an import reads the list back.
+func TestPlanApplySandboxTemplateFileSystems(t *testing.T) {
+	fake := newFakeSandboxService()
+	config := func(entry string) string {
+		return templateConfig(imageSourceConfig("ghcr.io/example/agent:1.4"), "  file_systems = [{ "+entry+" }]")
+	}
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{
+			Config: config(`file_system_id = "fs-1", path = "/data"`),
+			Check:  resource.TestCheckResourceAttr(templateAddr, "file_systems.#", "1"),
+		},
+		resource.TestStep{
+			Config:           config(`file_system_id = "fs-1", path = "/data", access = "read_write"`),
+			ConfigPlanChecks: expectUpdate(templateAddr),
+		},
+		resource.TestStep{
+			ResourceName:      templateAddr,
+			ImportState:       true,
+			ImportStateVerify: true,
+		},
+		resource.TestStep{
+			Config:           config(`file_system_id = "fs-1", path = "/data", access = "read_only"`),
+			ConfigPlanChecks: expectReplace(templateAddr),
+		},
+	)
+}

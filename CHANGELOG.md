@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.47.0
+
+- `phron_sandbox` and `phron_sandbox_template` take `file_systems`: up to 4 of your File Systems, each with a `path` and `access` (`read_write`, the default, or `read_only`). The `phron_sandbox_template` data source reports it.
+- On `phron_sandbox` a change is applied in place: a running Sandbox is paused, changed and resumed, which keeps its own files and starts its programs again. Left out, the Sandbox has its template's; `[]` is none. On `phron_sandbox_template` a change replaces the template.
+- Requires `github.com/phron-net/api` vX.Y.Z.
+
 ## 0.46.2
 
 - A disk backup whose data was found damaged cannot be the `disk_backup` source of a `phron_custom_operating_system`: the create is refused.

@@ -26,6 +26,8 @@ type fakeSandboxService struct {
 	byRequest map[string]*phronv1.Sandbox
 	next      int
 	deletes   int
+	pauses    int
+	resumes   int
 
 	// newestVersion is the template version a create without template_version starts from.
 	newestVersion int32
@@ -93,6 +95,10 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 	sb.EgressPolicy = &phronv1.SandboxEgressPolicy{DefaultAction: phronv1.EgressAction_EGRESS_ACTION_ALLOW}
 	if m.GetEgressPolicy() != nil {
 		sb.EgressPolicy = proto.Clone(m.GetEgressPolicy()).(*phronv1.SandboxEgressPolicy)
+	}
+	sb.FileSystems = m.GetFileSystems()
+	if len(sb.FileSystems) == 0 && !m.GetWithoutFileSystems() {
+		sb.FileSystems = f.templates[m.GetTemplateId()].GetFileSystems()
 	}
 	f.sandboxes[sb.GetId()] = sb
 	f.byRequest[m.GetRequestId()] = sb
@@ -188,6 +194,46 @@ func (f *fakeSandboxService) SetSandboxStableName(_ context.Context, req *connec
 		token = "tok-" + m.GetName()
 	}
 	return connect.NewResponse(&phronv1.SetSandboxStableNameResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox), StableNameToken: token}), nil
+}
+
+func (f *fakeSandboxService) PauseSandbox(_ context.Context, req *connect.Request[phronv1.PauseSandboxRequest]) (*connect.Response[phronv1.PauseSandboxResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sb, ok := f.sandboxes[req.Msg.GetSandboxId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such Sandbox"))
+	}
+	f.pauses++
+	sb.State = phronv1.SandboxState_SANDBOX_STATE_PAUSED
+	sb.StateReason = phronv1.SandboxStateReason_SANDBOX_STATE_REASON_REQUESTED
+	return connect.NewResponse(&phronv1.PauseSandboxResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox)}), nil
+}
+
+func (f *fakeSandboxService) ResumeSandbox(_ context.Context, req *connect.Request[phronv1.ResumeSandboxRequest]) (*connect.Response[phronv1.ResumeSandboxResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sb, ok := f.sandboxes[req.Msg.GetSandboxId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such Sandbox"))
+	}
+	f.resumes++
+	sb.State = phronv1.SandboxState_SANDBOX_STATE_RUNNING
+	sb.StateReason = phronv1.SandboxStateReason_SANDBOX_STATE_REASON_NONE
+	return connect.NewResponse(&phronv1.ResumeSandboxResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox)}), nil
+}
+
+func (f *fakeSandboxService) SetSandboxFileSystems(_ context.Context, req *connect.Request[phronv1.SetSandboxFileSystemsRequest]) (*connect.Response[phronv1.SetSandboxFileSystemsResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sb, ok := f.sandboxes[req.Msg.GetSandboxId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such Sandbox"))
+	}
+	if sb.GetState() != phronv1.SandboxState_SANDBOX_STATE_PAUSED {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("pause the Sandbox first"))
+	}
+	sb.FileSystems = req.Msg.GetFileSystems()
+	return connect.NewResponse(&phronv1.SetSandboxFileSystemsResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox)}), nil
 }
 
 // pause moves a running Sandbox to PAUSED, as the idle timeout does outside Terraform.

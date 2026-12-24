@@ -8,7 +8,9 @@ import (
 	"connectrpc.com/connect"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -59,6 +61,7 @@ type sandboxModel struct {
 	StableNameAuth         types.String `tfsdk:"stable_name_auth"`
 	StableNameURL          types.String `tfsdk:"stable_name_url"`
 	StableNameToken        types.String `tfsdk:"stable_name_token"`
+	FileSystems            types.Set    `tfsdk:"file_systems"`
 }
 
 func (r *sandboxResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -74,6 +77,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		Description: "A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, " +
 			"pauses with its memory and processes kept, and is billed by the second while it runs. " +
 			"Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. " +
+			"A Sandbox can use your File Systems (`file_systems`). " +
 			"A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. " +
 			"Its timeouts, egress policy and stable name auth change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
 		Attributes: map[string]schema.Attribute{
@@ -147,6 +151,15 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				)},
 				PlanModifiers: keepInt,
 			},
+			"file_systems": schema.SetNestedAttribute{
+				Optional: true,
+				Description: "File Systems the Sandbox sees as folders, at most 4; every Sandbox and Server that uses one sees the same files. " +
+					"Left out, the Sandbox has its template's, and what another client changes is not a difference to apply; `[]` is none. " +
+					"Changed in place: a running Sandbox is paused, changed and resumed, which keeps its own files and starts its programs again. " +
+					"Removing the argument leaves what is attached.",
+				Validators:   []validator.Set{setvalidator.SizeAtMost(maxFileSystems)},
+				NestedObject: schema.NestedAttributeObject{Attributes: fileSystemAttributes()},
+			},
 			"state": schema.StringAttribute{
 				Computed:    true,
 				Description: "`creating`, `running`, `paused`, `quarantined`, `deleting` or `deleted`, as the API reports it when the Sandbox is read. A Sandbox pauses when it is idle, so this changes outside Terraform.",
@@ -196,6 +209,13 @@ func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 	m.StateReason = types.StringValue(enumWord("SANDBOX_STATE_REASON_", sb.GetStateReason().String()))
 	m.CreatedAt = types.StringValue(rfc3339(sb.GetCreatedAt()))
 	applyNetwork(m, sb)
+	// Managed only when the configuration names them.
+	if !m.FileSystems.IsNull() {
+		var diags diag.Diagnostics
+		if set := fileSystemsValue(context.Background(), m.FileSystems, sb.GetFileSystems(), &diags); !diags.HasError() {
+			m.FileSystems = set
+		}
+	}
 }
 
 func getSandbox(ctx context.Context, c *Clients, id string) (*phronv1.Sandbox, error) {
@@ -262,6 +282,8 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 		body.TemplateVersion = &v
 	}
 	body.EgressPolicy = egressPolicy(ctx, &m, &resp.Diagnostics)
+	body.FileSystems = fileSystemsProto(ctx, m.FileSystems, &resp.Diagnostics)
+	body.WithoutFileSystems = !m.FileSystems.IsNull() && len(m.FileSystems.Elements()) == 0
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -382,6 +404,17 @@ func (r *sandboxResource) Update(ctx context.Context, req resource.UpdateRequest
 		body := &phronv1.SetSandboxEgressPolicyRequest{SandboxId: prior.ID.ValueString(), Policy: policy}
 		if _, err := r.clients.Sandbox.SetSandboxEgressPolicy(ctx, connect.NewRequest(body)); err != nil {
 			addErr(&resp.Diagnostics, "Setting the Sandbox's egress policy failed", err)
+			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
+			return
+		}
+	}
+	if !plan.FileSystems.IsNull() && !plan.FileSystems.Equal(prior.FileSystems) {
+		wanted := fileSystemsProto(ctx, plan.FileSystems, &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if err := r.setFileSystems(ctx, prior.ID.ValueString(), wanted); err != nil {
+			addErr(&resp.Diagnostics, "Changing the Sandbox's File Systems failed", err)
 			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
 			return
 		}

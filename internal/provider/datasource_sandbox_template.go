@@ -29,6 +29,7 @@ type sandboxTemplateDataModel struct {
 	IdleTimeoutSecs  types.Int64  `tfsdk:"idle_timeout_seconds"`
 	EgressDefault    types.String `tfsdk:"egress_default"`
 	PublishedVersion types.Int64  `tfsdk:"published_version"`
+	FileSystems      types.Set    `tfsdk:"file_systems"`
 }
 
 func (d *sandboxTemplateDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -49,6 +50,11 @@ func (d *sandboxTemplateDataSource) Schema(_ context.Context, _ datasource.Schem
 			"idle_timeout_seconds": schema.Int64Attribute{Computed: true, Description: "Seconds without activity before those Sandboxes are paused."},
 			"egress_default":       schema.StringAttribute{Computed: true, Description: "`allow` or `deny`: the default egress action of those Sandboxes."},
 			"published_version":    schema.Int64Attribute{Computed: true, Description: "The number of the newest published version; 0 while none is published."},
+			"file_systems": schema.SetNestedAttribute{
+				Computed:     true,
+				Description:  "The File Systems those Sandboxes have, unless a Sandbox says otherwise.",
+				NestedObject: schema.NestedAttributeObject{Attributes: fileSystemDataAttributes()},
+			},
 		},
 	}
 }
@@ -78,5 +84,6 @@ func (d *sandboxTemplateDataSource) Read(ctx context.Context, req datasource.Rea
 	m.IdleTimeoutSecs = types.Int64Value(int64(t.GetDefaultIdleTimeoutSeconds()))
 	m.EgressDefault = types.StringValue(egressDefaultWord(t))
 	m.PublishedVersion = types.Int64Value(int64(t.GetPublishedVersion()))
+	m.FileSystems = fileSystemsValue(ctx, types.SetNull(fileSystemType), t.GetFileSystems(), &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }

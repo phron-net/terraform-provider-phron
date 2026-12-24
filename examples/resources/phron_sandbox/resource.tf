@@ -11,4 +11,7 @@ resource "phron_sandbox" "agent" {
   memory_gib           = 4
   idle_timeout_seconds = 900
   max_lifetime_seconds = 86400
+
+  # A File System of the same Workspace and Location; every Sandbox that names it sees the same files.
+  # file_systems = [{ file_system_id = phron_file_system.shared.id, path = "/shared" }]
 }

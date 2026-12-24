@@ -8,7 +8,9 @@ import (
 	"connectrpc.com/connect"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -60,6 +62,7 @@ type sandboxTemplateModel struct {
 	RegistryUsername types.String `tfsdk:"registry_username"`
 	RegistryPassword types.String `tfsdk:"registry_password"`
 	PublishedVersion types.Int64  `tfsdk:"published_version"`
+	FileSystems      types.Set    `tfsdk:"file_systems"`
 }
 
 func (r *sandboxTemplateResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -128,6 +131,14 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 				Description:   "`allow` (the default) or `deny`: what an outgoing connection of a Sandbox that starts from the template does when no rule of the Sandbox's own policy matches it. Changing it replaces the template.",
 				Validators:    []validator.String{stringvalidator.OneOf("allow", "deny")},
 				PlanModifiers: replaceString,
+			},
+			"file_systems": schema.SetNestedAttribute{
+				Optional: true,
+				Description: "File Systems a Sandbox that starts from the template has, unless the Sandbox says otherwise, at most 4. " +
+					"Each is a File System of the template's Workspace. Changing it replaces the template.",
+				Validators:    []validator.Set{setvalidator.SizeAtMost(maxFileSystems)},
+				NestedObject:  schema.NestedAttributeObject{Attributes: fileSystemAttributes()},
+				PlanModifiers: []planmodifier.Set{replaceWhenOtherFileSystems()},
 			},
 			"image": schema.StringAttribute{
 				Optional:    true,
@@ -230,6 +241,13 @@ func applyTemplate(m *sandboxTemplateModel, t *phronv1.SandboxTemplate) {
 	m.IdleTimeoutSecs = types.Int64Value(int64(t.GetDefaultIdleTimeoutSeconds()))
 	m.EgressDefault = types.StringValue(egressDefaultWord(t))
 	m.PublishedVersion = types.Int64Value(int64(t.GetPublishedVersion()))
+	// A template with none keeps what the configuration says: nothing, or an empty set.
+	if len(t.GetFileSystems()) > 0 || !m.FileSystems.IsNull() {
+		var diags diag.Diagnostics
+		if set := fileSystemsValue(context.Background(), m.FileSystems, t.GetFileSystems(), &diags); !diags.HasError() {
+			m.FileSystems = set
+		}
+	}
 }
 
 // templateVersionPage is one page of a template's versions, newest first.
@@ -308,6 +326,10 @@ func (r *sandboxTemplateResource) Create(ctx context.Context, req resource.Creat
 		return
 	}
 	settings := templateSettings(&m)
+	settings.FileSystems = fileSystemsProto(ctx, m.FileSystems, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	var (
 		tpl *phronv1.SandboxTemplate
 		ver *phronv1.SandboxTemplateVersion

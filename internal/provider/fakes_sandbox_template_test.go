@@ -65,6 +65,7 @@ func (f *fakeSandboxService) makeTemplate(requestID string, s *phronv1.SandboxTe
 		WorkspaceId: workspace, Class: s.GetClass(),
 		DefaultSize: proto.Clone(s.GetDefaultSize()).(*phronv1.SandboxSize), DefaultIdleTimeoutSeconds: idle,
 		DefaultEgressPolicy: s.GetDefaultEgressPolicy(),
+		FileSystems:         s.GetFileSystems(),
 		CreatedAt:           timestamppb.Now(),
 	}
 	f.templates[id] = tpl

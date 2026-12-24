@@ -217,3 +217,66 @@ func TestPlanApplySandboxEgressAndStableName(t *testing.T) {
 		},
 	)
 }
+
+// A Sandbox takes its File Systems at creation and a change of the list is applied in place: the running Sandbox is
+// paused, changed and resumed, and a paused one stays paused. `[]` detaches all, and an `access` left out stays so.
+func TestPlanApplySandboxFileSystems(t *testing.T) {
+	fake := newFakeSandboxService()
+	var firstID string
+	sameSandbox := resource.TestCheckResourceAttrWith(sandboxAddr, "id", func(v string) error {
+		if v != firstID {
+			return fmt.Errorf("a change of the File Systems made a new Sandbox: %s, was %s", v, firstID)
+		}
+		return nil
+	})
+	calls := func(pauses, resumes int) resource.TestCheckFunc {
+		return func(*terraform.State) error {
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			if fake.pauses != pauses || fake.resumes != resumes {
+				return fmt.Errorf("%d pauses and %d resumes, want %d and %d", fake.pauses, fake.resumes, pauses, resumes)
+			}
+			return nil
+		}
+	}
+	one := `  file_systems = [{ file_system_id = "fs-1", path = "/data" }]`
+	two := `  file_systems = [{ file_system_id = "fs-1", path = "/data", access = "read_only" }, { file_system_id = "fs-2", path = "/ref" }]`
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{
+			Config: sandboxConfig(one),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(sandboxAddr, "file_systems.#", "1"),
+				resource.TestCheckNoResourceAttr(sandboxAddr, "file_systems.0.access"),
+				func(s *terraform.State) error {
+					firstID = s.RootModule().Resources[sandboxAddr].Primary.ID
+					return nil
+				},
+			),
+		},
+		resource.TestStep{
+			Config:           sandboxConfig(two),
+			ConfigPlanChecks: expectUpdate(sandboxAddr),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(sandboxAddr, "file_systems.#", "2"),
+				resource.TestCheckResourceAttr(sandboxAddr, "state", "running"),
+				sameSandbox, calls(1, 1),
+			),
+		},
+		resource.TestStep{
+			PreConfig:        func() { fake.pause(firstID) },
+			Config:           sandboxConfig(`  file_systems = []`),
+			ConfigPlanChecks: expectUpdate(sandboxAddr),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(sandboxAddr, "file_systems.#", "0"),
+				resource.TestCheckResourceAttr(sandboxAddr, "state", "paused"),
+				sameSandbox, calls(1, 1),
+			),
+		},
+		resource.TestStep{
+			Config:      sandboxConfig(`  file_systems = [{ file_system_id = "fs-1", path = "data" }]`),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`absolute path`),
+		},
+		resource.TestStep{Config: sandboxConfig(`  file_systems = []`), PlanOnly: true},
+	)
+}
