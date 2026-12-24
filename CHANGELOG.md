@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The description of `phron_server` says how long each kind of disk backup of a destroyed Server can be restored: seven days after the destroy holds for on-demand ones; a scheduled one can be restored until seven days after it was taken.
+
 ## 0.45.1
 
 - `phron_sandbox` reports `state_reason = "resume_failed"` for a paused Sandbox whose resume could not run; it stays paused and keeps its files. 0.45.0 reports it as `unspecified`.

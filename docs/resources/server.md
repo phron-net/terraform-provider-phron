@@ -3,12 +3,12 @@
 page_title: "phron_server Resource - phron"
 subcategory: ""
 description: |-
-  A Phron Server: a virtual server with a public IPv6 address block of its own (a /120 block, free, or an own /64 that is bought with own_prefix), billed hourly. Creating it waits until the Server is running; destroying it deletes the Server and its disk for good. Its disk backups stay restorable for seven days (restore_from_disk_backup_id of a new Server starts from one) and are then deleted; a Server deleted because the balance ran out loses its disk backups at once.
+  A Phron Server: a virtual server with a public IPv6 address block of its own (a /120 block, free, or an own /64 that is bought with own_prefix), billed hourly. Creating it waits until the Server is running; destroying it deletes the Server and its disk for good. Its disk backups can still be restored for a while, into a new Server (restore_from_disk_backup_id starts from one): an on-demand one for seven days after the destroy, a scheduled one until seven days after it was taken, a "Before restore" copy until it expires. A Server deleted because the balance ran out loses its disk backups at once.
 ---
 
 # phron_server (Resource)
 
-A Phron Server: a virtual server with a public IPv6 address block of its own (a /120 block, free, or an own /64 that is bought with own_prefix), billed hourly. Creating it waits until the Server is running; destroying it deletes the Server and its disk for good. Its disk backups stay restorable for seven days (restore_from_disk_backup_id of a new Server starts from one) and are then deleted; a Server deleted because the balance ran out loses its disk backups at once.
+A Phron Server: a virtual server with a public IPv6 address block of its own (a /120 block, free, or an own /64 that is bought with own_prefix), billed hourly. Creating it waits until the Server is running; destroying it deletes the Server and its disk for good. Its disk backups can still be restored for a while, into a new Server (restore_from_disk_backup_id starts from one): an on-demand one for seven days after the destroy, a scheduled one until seven days after it was taken, a "Before restore" copy until it expires. A Server deleted because the balance ran out loses its disk backups at once.
 
 ## Example Usage
 
