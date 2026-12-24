@@ -269,7 +269,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			},
 			"memory_gib": schema.Int64Attribute{
 				Required:    true,
-				Description: "Memory in GiB. It must be one of the figures the series sells for the vCPUs (the console's create page and the pricing listing show them).",
+				Description: "Memory in GiB. It must be an amount the series sells for the vCPUs, a range or fixed figures (the console's create page and the pricing listing show them).",
 			},
 			"disk_gib": schema.Int64Attribute{
 				Required:    true,

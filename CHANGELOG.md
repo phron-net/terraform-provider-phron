@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The description of `memory_gib` says that a Server series can sell a range of memory for a vCPU count, not only fixed figures.
+
 ## 0.45.1
 
 - `phron_sandbox` reports `state_reason = "resume_failed"` for a paused Sandbox whose resume could not run; it stays paused and keeps its files. 0.45.0 reports it as `unspecified`.
