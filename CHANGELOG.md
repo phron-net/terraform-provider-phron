@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.46.2
+
+- A disk backup whose data was found damaged cannot be the `disk_backup` source of a `phron_custom_operating_system`: the create is refused.
+
 ## 0.46.1
 
 - The description of `memory_gib` says that a Server series can sell a range of memory for a vCPU count, not only fixed figures.
