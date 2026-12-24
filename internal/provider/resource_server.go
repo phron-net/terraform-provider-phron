@@ -71,6 +71,10 @@ type serverModel struct {
 	Power                   types.String `tfsdk:"power"`
 	IPv6Prefix              types.String `tfsdk:"ipv6_prefix"`
 	SSHAddress              types.String `tfsdk:"ssh_address"`
+	DiskMissing             types.Bool   `tfsdk:"disk_missing"`
+	FailedRestoreReason     types.String `tfsdk:"failed_restore_reason"`
+	FailedRestoreEndedAt    types.String `tfsdk:"failed_restore_ended_at"`
+	FailedRestoreBackupID   types.String `tfsdk:"failed_restore_disk_backup_id"`
 	SeriesCode              types.String `tfsdk:"series_code"`
 	OwnPrefix               types.Bool   `tfsdk:"own_prefix"`
 	FreshOwnPrefix          types.Bool   `tfsdk:"fresh_own_prefix"`
@@ -316,6 +320,22 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Description:   "The address to ssh to.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
+			"disk_missing": schema.BoolAttribute{
+				Computed:    true,
+				Description: "Whether the Server's disk is missing: a restore did not finish, or the disk is gone for another reason. A Server without its disk cannot be started, resized or backed up until one of its disk backups is restored. Null when this was not checked, which is not the same as false. Read on each refresh.",
+			},
+			"failed_restore_reason": schema.StringAttribute{
+				Computed:    true,
+				Description: "Why the last restore of the Server's disk did not succeed: \"not_started\", \"damaged_copy\" or \"not_finished\". Empty when the last restore succeeded, one is under way, or there was none. Read on each refresh.",
+			},
+			"failed_restore_ended_at": schema.StringAttribute{
+				Computed:    true,
+				Description: "When that restore ended, RFC 3339 in UTC; empty when failed_restore_reason is.",
+			},
+			"failed_restore_disk_backup_id": schema.StringAttribute{
+				Computed:    true,
+				Description: "The disk backup that is the only copy of the disk as it was before the first restore that did not succeed (restore it to get that disk back). Empty when the Server kept its disk, when that copy is gone, or when it could not be looked up.",
+			},
 		},
 	}
 }
@@ -456,12 +476,27 @@ func (m *serverModel) sizeChangedFrom(prior *serverModel) bool {
 // applyServer copies what the API reports into the model. The computed
 // attributes are always set; with full, the configurable ones are taken from
 // the API too (Read), otherwise the plan's values stay (Create and Update).
+// applyServerDisk takes what only a read of the one Server says of its disk; any other answer leaves it unknown, which
+// is null and "" here.
+func applyServerDisk(m *serverModel, s *phronv1.Server) {
+	m.DiskMissing = types.BoolPointerValue(s.DiskMissing)
+	failed := s.GetFailedRestore()
+	reason := ""
+	if failed != nil {
+		reason = enumWord("SERVER_FAILED_RESTORE_REASON_", failed.GetReason().String())
+	}
+	m.FailedRestoreReason = types.StringValue(reason)
+	m.FailedRestoreEndedAt = types.StringValue(rfc3339(failed.GetEndedAt()))
+	m.FailedRestoreBackupID = types.StringValue(failed.GetDiskBackupId())
+}
+
 func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bool) {
 	m.ID = types.StringValue(s.GetId())
 	m.State = types.StringValue(enumWord("SERVER_STATE_", s.GetState().String()))
 	m.Power = types.StringValue(enumWord("SERVER_POWER_", s.GetPower().String()))
 	m.IPv6Prefix = types.StringValue(s.GetIpv6Prefix())
 	m.SSHAddress = types.StringValue(s.GetSshAddress())
+	applyServerDisk(m, s)
 	m.WorkspaceID = types.StringValue(s.GetWorkspaceId())
 	m.OwnPrefix = types.BoolValue(s.GetOwnPrefix())
 	m.ScheduledDiskBackups = types.BoolValue(s.GetScheduledDiskBackupsEnrolled())

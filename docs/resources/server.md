@@ -87,6 +87,10 @@ resource "phron_server" "web" {
 
 ### Read-Only
 
+- `disk_missing` (Boolean) Whether the Server's disk is missing: a restore did not finish, or the disk is gone for another reason. A Server without its disk cannot be started, resized or backed up until one of its disk backups is restored. Null when this was not checked, which is not the same as false. Read on each refresh.
+- `failed_restore_disk_backup_id` (String) The disk backup that is the only copy of the disk as it was before the first restore that did not succeed (restore it to get that disk back). Empty when the Server kept its disk, when that copy is gone, or when it could not be looked up.
+- `failed_restore_ended_at` (String) When that restore ended, RFC 3339 in UTC; empty when failed_restore_reason is.
+- `failed_restore_reason` (String) Why the last restore of the Server's disk did not succeed: "not_started", "damaged_copy" or "not_finished". Empty when the last restore succeeded, one is under way, or there was none. Read on each refresh.
 - `id` (String) The Server id.
 - `install_media` (List of String) The ids of the installer images attached to the Server now, in the order they were attached. Read only: an image is attached and detached outside this provider.
 - `ipv4_addresses` (List of String) The IPv4 addresses attached to the Server, its main one first. Empty for a Server with none, which is reachable over IPv6 only. Read from the API on each refresh, so an address attached or detached with phron_ipv4_address shows here after the next refresh.
