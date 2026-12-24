@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.46.1
 
 - The description of `memory_gib` says that a Server series can sell a range of memory for a vCPU count, not only fixed figures.
 
