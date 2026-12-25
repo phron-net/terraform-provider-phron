@@ -60,6 +60,7 @@ resource "phron_sandbox" "agent" {
 
 - `created_at` (String) When the Sandbox was created, RFC 3339.
 - `id` (String) The Sandbox id.
+- `resume_refused_by_file_system_id` (String) The attached File System that kept the last resume from running, while `state_reason` is `resume_failed` for that cause.
 - `stable_name_token` (String, Sensitive) The token of a `bearer_token` stable name. Null with `api_key`, and after an import.
 - `stable_name_url` (String) The stable name's address.
 - `state` (String) `creating`, `running`, `paused`, `quarantined`, `deleting` or `deleted`, as the API reports it when the Sandbox is read. A Sandbox pauses when it is idle, so this changes outside Terraform.
