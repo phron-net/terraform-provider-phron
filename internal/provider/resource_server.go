@@ -75,6 +75,7 @@ type serverModel struct {
 	FailedRestoreReason     types.String `tfsdk:"failed_restore_reason"`
 	FailedRestoreEndedAt    types.String `tfsdk:"failed_restore_ended_at"`
 	FailedRestoreBackupID   types.String `tfsdk:"failed_restore_disk_backup_id"`
+	ResizeGivenUpAt         types.String `tfsdk:"resize_given_up_at"`
 	SeriesCode              types.String `tfsdk:"series_code"`
 	OwnPrefix               types.Bool   `tfsdk:"own_prefix"`
 	FreshOwnPrefix          types.Bool   `tfsdk:"fresh_own_prefix"`
@@ -336,6 +337,10 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Computed:    true,
 				Description: "The disk backup that is the only copy of the disk as it was before the first restore that did not succeed (restore it to get that disk back). Empty when the Server kept its disk, when that copy is gone, or when it could not be looked up.",
 			},
+			"resize_given_up_at": schema.StringAttribute{
+				Computed:    true,
+				Description: "When the last resize of the Server was given up, RFC 3339 in UTC: it did not complete and the Server runs on with the size it had before. Empty otherwise, after another resize is accepted, and after 7 days. Read on each refresh.",
+			},
 		},
 	}
 }
@@ -488,6 +493,7 @@ func applyServerDisk(m *serverModel, s *phronv1.Server) {
 	m.FailedRestoreReason = types.StringValue(reason)
 	m.FailedRestoreEndedAt = types.StringValue(rfc3339(failed.GetEndedAt()))
 	m.FailedRestoreBackupID = types.StringValue(failed.GetDiskBackupId())
+	m.ResizeGivenUpAt = types.StringValue(rfc3339(s.GetResizeGivenUpAt()))
 }
 
 func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bool) {

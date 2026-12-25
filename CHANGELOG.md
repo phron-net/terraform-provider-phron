@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.47.0
+
+- `phron_server` has a read-only attribute `resize_given_up_at`: when the last resize was given up, so that the Server runs on with its previous size. It is read on each refresh and is empty after another resize, and after 7 days.
+
 ## 0.46.3
 
 - The description of `phron_server` says how long each kind of disk backup of a destroyed Server can be restored: an on-demand one for seven days after the destroy, a scheduled one until seven days after it was taken, a "Before restore" copy until it expires. A Server deleted because the balance ran out keeps only a disk backup that is the only copy of its disk.
