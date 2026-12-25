@@ -127,7 +127,7 @@ func (r *fileSystemResource) Metadata(_ context.Context, req resource.MetadataRe
 func (r *fileSystemResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (`phron_file_system_mount`). " +
+		Description: "A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (`phron_file_system_mount`), and that Sandboxes see as folders (`file_systems` on `phron_sandbox`). " +
 			"It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. " +
 			"The reserved cache is billed by the hour whether it is full or not, and operations above a monthly allowance are billed too; the bucket is billed by Object Storage. " +
 			"Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects. Files not yet copied to the bucket exist only in the cache: " +
