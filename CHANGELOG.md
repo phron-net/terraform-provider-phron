@@ -3,6 +3,7 @@
 ## 0.47.0
 
 - `phron_server` has a read-only attribute `resize_given_up_at`: when the last resize was given up, so that the Server runs on with its previous size. It is read on each refresh and is empty after another resize, and after 7 days.
+- `phron_sandbox`'s `state_reason` also names `files_lost`, `saved_state_too_old` and `saved_state_unchecked`.
 
 ## 0.46.3
 
