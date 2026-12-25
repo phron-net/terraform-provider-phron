@@ -37,7 +37,7 @@ terraform init && terraform apply
 
 | Name | Purpose |
 |---|---|
-| `phron_server` | A Server. Create waits until it is running; a size change resizes it in place; destroy deletes it and its disk for good; its on-demand disk backups stay restorable for seven days, a scheduled one until seven days after it was taken (a used-up balance deletes them at once). |
+| `phron_server` | A Server. Create waits until it is running; a size change resizes it in place; destroy deletes it and its disk for good; its on-demand disk backups stay restorable for seven days, a scheduled one until seven days after it was taken, a "Before restore" copy until it expires (a used-up balance deletes them at once, except one that is the only copy of the disk). |
 | `phron_custom_operating_system` | A bootable disk saved from an on-demand disk backup, a bucket object or another Custom Operating System. Create waits until it is ready; a Server can be created from it (`custom_operating_system_id`). Billed by stored GiB while it exists. |
 | `phron_ssh_key` | A saved SSH public key that Servers install at first boot. |
 | `phron_ipv4_address` | A public IPv4 address held by a Workspace in one Location, billed for every hour it is held. Attach it to a Server with `server_id` (in place; detach by removing it), set its reverse DNS name, destroy it to delete it for good. `phron_server.new_ipv4_addresses` buys addresses with the Server. |

@@ -28,7 +28,7 @@ data "phron_server_quote" "web" {
 ### Required
 
 - `disk_gib` (Number) Disk in GiB.
-- `memory_gib` (Number) Memory in GiB. It must be one of the figures the series sells for the vCPUs (the console's create page and the pricing listing show them).
+- `memory_gib` (Number) Memory in GiB. It must be an amount the series sells for the vCPUs, a range or fixed figures (the console's create page and the pricing listing show them).
 - `vcpus` (Number) Number of vCPUs.
 
 ### Optional

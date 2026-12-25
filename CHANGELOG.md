@@ -2,7 +2,20 @@
 
 ## Unreleased
 
-- The description of `phron_server` says how long each kind of disk backup of a destroyed Server can be restored: seven days after the destroy holds for on-demand ones; a scheduled one can be restored until seven days after it was taken.
+- The description of `phron_server` says how long each kind of disk backup of a destroyed Server can be restored: an on-demand one for seven days after the destroy, a scheduled one until seven days after it was taken, a "Before restore" copy until it expires. A Server deleted because the balance ran out keeps only a disk backup that is the only copy of its disk.
+
+## 0.46.2
+
+- A disk backup whose data was found damaged cannot be the `disk_backup` source of a `phron_custom_operating_system`: the create is refused.
+
+## 0.46.1
+
+- The description of `memory_gib` says that a Server series can sell a range of memory for a vCPU count, not only fixed figures.
+
+## 0.46.0
+
+- `phron_server` has four read-only attributes about its disk: `disk_missing` (null when it was not checked), `failed_restore_reason`, `failed_restore_ended_at` and `failed_restore_disk_backup_id`, set when the Server's last restore did not succeed. They are read on each refresh.
+- Requires `github.com/phron-net/api` v0.124.0.
 
 ## 0.45.1
 

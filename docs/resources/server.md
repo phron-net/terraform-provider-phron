@@ -3,12 +3,12 @@
 page_title: "phron_server Resource - phron"
 subcategory: ""
 description: |-
-  A Phron Server: a virtual server with a public IPv6 address block of its own (a /120 block, free, or an own /64 that is bought with own_prefix), billed hourly. Creating it waits until the Server is running; destroying it deletes the Server and its disk for good. Its disk backups can still be restored for a while, into a new Server (restore_from_disk_backup_id starts from one): an on-demand one for seven days after the destroy, a scheduled one until seven days after it was taken, a "Before restore" copy until it expires. A Server deleted because the balance ran out loses its disk backups at once.
+  A Phron Server: a virtual server with a public IPv6 address block of its own (a /120 block, free, or an own /64 that is bought with own_prefix), billed hourly. Creating it waits until the Server is running; destroying it deletes the Server and its disk for good. Its disk backups can still be restored for a while, into a new Server (restore_from_disk_backup_id starts from one): an on-demand one for seven days after the destroy, a scheduled one until seven days after it was taken, a "Before restore" copy until it expires. A Server deleted because the balance ran out loses its disk backups at once, except one that is the only copy of its disk.
 ---
 
 # phron_server (Resource)
 
-A Phron Server: a virtual server with a public IPv6 address block of its own (a /120 block, free, or an own /64 that is bought with own_prefix), billed hourly. Creating it waits until the Server is running; destroying it deletes the Server and its disk for good. Its disk backups can still be restored for a while, into a new Server (restore_from_disk_backup_id starts from one): an on-demand one for seven days after the destroy, a scheduled one until seven days after it was taken, a "Before restore" copy until it expires. A Server deleted because the balance ran out loses its disk backups at once.
+A Phron Server: a virtual server with a public IPv6 address block of its own (a /120 block, free, or an own /64 that is bought with own_prefix), billed hourly. Creating it waits until the Server is running; destroying it deletes the Server and its disk for good. Its disk backups can still be restored for a while, into a new Server (restore_from_disk_backup_id starts from one): an on-demand one for seven days after the destroy, a scheduled one until seven days after it was taken, a "Before restore" copy until it expires. A Server deleted because the balance ran out loses its disk backups at once, except one that is the only copy of its disk.
 
 ## Example Usage
 
@@ -55,7 +55,7 @@ resource "phron_server" "web" {
 
 - `disk_gib` (Number) Disk in GiB.
 - `location` (String) The Location id the Server lives in for good; see the phron_locations data source.
-- `memory_gib` (Number) Memory in GiB. It must be one of the figures the series sells for the vCPUs (the console's create page and the pricing listing show them).
+- `memory_gib` (Number) Memory in GiB. It must be an amount the series sells for the vCPUs, a range or fixed figures (the console's create page and the pricing listing show them).
 - `name` (String) The Server's name, 1 to 63 characters. Changing it replaces the Server (the API has no rename).
 - `ssh_key_ids` (Set of String) Ids of saved SSH keys (phron_ssh_key), installed at first boot. At least one is required, except with install_media_ids (no cloud-init: the set may be empty).
 - `vcpus` (Number) Number of vCPUs. Changing the size resizes the Server in place (the disk can grow, never shrink). On a Lite Server, a resize that adds vCPUs, memory or disk that the Organization's commitments do not cover buys them with the Server's commitment (see commitment); the plan shows the amount.
@@ -87,6 +87,10 @@ resource "phron_server" "web" {
 
 ### Read-Only
 
+- `disk_missing` (Boolean) Whether the Server's disk is missing: a restore did not finish, or the disk is gone for another reason. A Server without its disk cannot be started, resized or backed up until one of its disk backups is restored. Null when this was not checked, which is not the same as false. Read on each refresh.
+- `failed_restore_disk_backup_id` (String) The disk backup that is the only copy of the disk as it was before the first restore that did not succeed (restore it to get that disk back). Empty when the Server kept its disk, when that copy is gone, or when it could not be looked up.
+- `failed_restore_ended_at` (String) When that restore ended, RFC 3339 in UTC; empty when failed_restore_reason is.
+- `failed_restore_reason` (String) Why the last restore of the Server's disk did not succeed: "not_started", "damaged_copy" or "not_finished". Empty when the last restore succeeded, one is under way, or there was none. Read on each refresh.
 - `id` (String) The Server id.
 - `install_media` (List of String) The ids of the installer images attached to the Server now, in the order they were attached. Read only: an image is attached and detached outside this provider.
 - `ipv4_addresses` (List of String) The IPv4 addresses attached to the Server, its main one first. Empty for a Server with none, which is reachable over IPv6 only. Read from the API on each refresh, so an address attached or detached with phron_ipv4_address shows here after the next refresh.
