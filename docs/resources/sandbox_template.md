@@ -39,6 +39,7 @@ resource "phron_sandbox_template" "agent" {
 - `class` (String) `code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel, not available yet). Changing it replaces the template.
 - `dockerfile` (String) The Dockerfile the image is built from, at most 64 KiB, with no build context: `COPY` and `ADD` of your files fail the build. Set this or `image`. Changing it publishes a new version in place. Use `file("Dockerfile")` to read it from a file.
 - `egress_default` (String) `allow` (the default) or `deny`: what an outgoing connection of a Sandbox that starts from the template does when no rule of the Sandbox's own policy matches it. Changing it replaces the template.
+- `file_systems` (Attributes Set) File Systems a Sandbox that starts from the template has, unless the Sandbox says otherwise, at most 4. Each is a File System of the template's Workspace. Changing it replaces the template. (see [below for nested schema](#nestedatt--file_systems))
 - `idle_timeout_seconds` (Number) Seconds without activity after which a Sandbox that starts from the template is paused; 600 (10 minutes) by default. Changing it replaces the template.
 - `image` (String) The OCI image the template boots from, such as `ghcr.io/example/agent:1.4`. Set this or `dockerfile`. Changing it publishes a new version in place.
 - `registry_password` (String, Sensitive) The password that pulls a private `image`. Write-only at the API: it is kept in the state and never read back.
@@ -49,6 +50,18 @@ resource "phron_sandbox_template" "agent" {
 
 - `id` (String) The template id.
 - `published_version` (Number) The number of the newest published version, which new Sandboxes start from. 1 for the first version.
+
+<a id="nestedatt--file_systems"></a>
+### Nested Schema for `file_systems`
+
+Required:
+
+- `file_system_id` (String) The `phron_file_system`, in the same Workspace and Location as the Sandbox. Each File System once.
+- `path` (String) The folder the Sandbox sees it in, such as `/data`: an absolute path of at most 255 bytes, not under `/proc`, `/sys` or `/dev`, and not the same as, or inside, another entry's.
+
+Optional:
+
+- `access` (String) `read_write` (the default) or `read_only`, which refuses every write in the folder.
 
 ## Import
 

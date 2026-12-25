@@ -3,12 +3,12 @@
 page_title: "phron_sandbox Resource - phron"
 subcategory: ""
 description: |-
-  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. Its timeouts, egress policy and stable name auth change in place. The state attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
+  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (file_systems). A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. Its timeouts, egress policy and stable name auth change in place. The state attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
 ---
 
 # phron_sandbox (Resource)
 
-A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. Its timeouts, egress policy and stable name auth change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
+A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (`file_systems`). A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. Its timeouts, egress policy and stable name auth change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
 
 ## Example Usage
 
@@ -26,6 +26,9 @@ resource "phron_sandbox" "agent" {
   memory_gib           = 4
   idle_timeout_seconds = 900
   max_lifetime_seconds = 86400
+
+  # A File System of the same Workspace and Location; every Sandbox that names it sees the same files.
+  # file_systems = [{ file_system_id = phron_file_system.shared.id, path = "/shared" }]
 }
 ```
 
@@ -42,6 +45,7 @@ resource "phron_sandbox" "agent" {
 
 - `egress_default` (String) What the Sandbox's outgoing connections do when no rule of `egress_rules` matches: `allow` or `deny`. Left out, the Sandbox keeps its template's egress policy. Changed in place; removing it replaces the Sandbox. Private address ranges, Phron's own networks and mail ports 25 and 465 are closed whatever the policy says.
 - `egress_rules` (Attributes List) Egress rules, read in order: the first that matches a connection decides. At most 100. Needs `egress_default`. Changed in place. (see [below for nested schema](#nestedatt--egress_rules))
+- `file_systems` (Attributes Set) File Systems the Sandbox sees as folders, at most 4; every Sandbox and Server that uses one sees the same files. Left out, the Sandbox has its template's, and what another client changes is not a difference to apply; `[]` is none. Changed in place: a running Sandbox is paused, changed and resumed, which keeps its own files and starts its programs again. Removing the argument leaves what is attached. (see [below for nested schema](#nestedatt--file_systems))
 - `idle_timeout_seconds` (Number) Seconds without activity after which the Sandbox is paused. Left out, it is the template's default. Changed in place.
 - `max_lifetime_seconds` (Number) The longest lifetime in seconds, 60 to 31536000, counted from creation; the Sandbox is deleted when it ends. Left out, there is none. Changed in place; removing it from the configuration removes the lifetime.
 - `memory_gib` (Number) Memory in GiB. Set together with `vcpus`, or both left out for the template's size. Changing it replaces the Sandbox.
@@ -74,6 +78,19 @@ Optional:
 - `domain` (String) The destination by name, such as `api.example.com` or `*.example.com`. Left out together with `cidr`, the rule matches any destination.
 - `port_from` (Number) The first port of a range. Left out together with `port_to`, the rule matches every port.
 - `port_to` (Number) The last port of the range.
+
+
+<a id="nestedatt--file_systems"></a>
+### Nested Schema for `file_systems`
+
+Required:
+
+- `file_system_id` (String) The `phron_file_system`, in the same Workspace and Location as the Sandbox. Each File System once.
+- `path` (String) The folder the Sandbox sees it in, such as `/data`: an absolute path of at most 255 bytes, not under `/proc`, `/sys` or `/dev`, and not the same as, or inside, another entry's.
+
+Optional:
+
+- `access` (String) `read_write` (the default) or `read_only`, which refuses every write in the folder.
 
 ## Import
 

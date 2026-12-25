@@ -34,6 +34,7 @@ output "agent_published_version" {
 
 - `class` (String) `code` or `computer`.
 - `egress_default` (String) `allow` or `deny`: the default egress action of those Sandboxes.
+- `file_systems` (Attributes Set) The File Systems those Sandboxes have, unless a Sandbox says otherwise. (see [below for nested schema](#nestedatt--file_systems))
 - `idle_timeout_seconds` (Number) Seconds without activity before those Sandboxes are paused.
 - `memory_gib` (Number) Memory in GiB of the Sandboxes that start from it.
 - `name` (String) The template's name.
@@ -41,3 +42,12 @@ output "agent_published_version" {
 - `vcpus` (Number) Virtual CPUs of the Sandboxes that start from it.
 - `visibility` (String) `ready` for a template of Phron, `workspace` for one of your own.
 - `workspace_id` (String) The Workspace that owns the template; empty for a ready template.
+
+<a id="nestedatt--file_systems"></a>
+### Nested Schema for `file_systems`
+
+Read-Only:
+
+- `access` (String) `read_write` or `read_only`.
+- `file_system_id` (String) The File System.
+- `path` (String) The folder a Sandbox sees it in.
