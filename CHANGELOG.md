@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.46.3
 
 - The description of `phron_server` says how long each kind of disk backup of a destroyed Server can be restored: an on-demand one for seven days after the destroy, a scheduled one until seven days after it was taken, a "Before restore" copy until it expires. A Server deleted because the balance ran out keeps only a disk backup that is the only copy of its disk.
 
