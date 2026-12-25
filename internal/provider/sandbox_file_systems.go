@@ -205,8 +205,12 @@ func (r *sandboxResource) resume(ctx context.Context, id string) error {
 				sb.GetStateReason() == phronv1.SandboxStateReason_SANDBOX_STATE_REASON_NONE:
 				return false, nil
 			}
+			why := enumWord("SANDBOX_STATE_REASON_", sb.GetStateReason().String())
+			if id := sb.GetResumeRefusedByFileSystemId(); id != "" {
+				why += ", File System " + id
+			}
 			return false, fmt.Errorf("the Sandbox did not resume: it is %s (state reason: %s)",
-				enumWord("SANDBOX_STATE_", sb.GetState().String()), enumWord("SANDBOX_STATE_REASON_", sb.GetStateReason().String()))
+				enumWord("SANDBOX_STATE_", sb.GetState().String()), why)
 		})
 	return err
 }

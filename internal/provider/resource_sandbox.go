@@ -62,6 +62,7 @@ type sandboxModel struct {
 	StableNameURL          types.String `tfsdk:"stable_name_url"`
 	StableNameToken        types.String `tfsdk:"stable_name_token"`
 	FileSystems            types.Set    `tfsdk:"file_systems"`
+	ResumeRefusedBy        types.String `tfsdk:"resume_refused_by_file_system_id"`
 }
 
 func (r *sandboxResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -168,6 +169,10 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Computed:    true,
 				Description: "Why the Sandbox is in its state, in a word the API gives: `none` (creating or running, or paused while a resume is under way), `requested` (you paused or deleted it), `idle_timeout`, `balance_used_up`, `location_full`, `phron` (Phron paused it), `lifetime_ended`, `retention_ended`, `start_failed`, `account_closed`, `under_review`, `interrupted` (a failure on Phron's side stopped it), `balance_stopped`, `suspended` (the Organization is suspended), `unavailable` (Sandboxes are not available for your account at present), `resume_failed` (a resume could not run: it stays paused and keeps its files) or `files_lost` (paused, and Phron could not bring its files back: it does not start until it is started again as it was created, or deleted). A reason this version of the provider does not know reads as `unspecified`.",
 			},
+			"resume_refused_by_file_system_id": schema.StringAttribute{
+				Computed:    true,
+				Description: "The attached File System that kept the last resume from running, while `state_reason` is `resume_failed` for that cause.",
+			},
 			"created_at": schema.StringAttribute{
 				Computed:      true,
 				Description:   "When the Sandbox was created, RFC 3339.",
@@ -209,6 +214,10 @@ func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 	m.StateReason = types.StringValue(enumWord("SANDBOX_STATE_REASON_", sb.GetStateReason().String()))
 	m.CreatedAt = types.StringValue(rfc3339(sb.GetCreatedAt()))
 	applyNetwork(m, sb)
+	m.ResumeRefusedBy = types.StringNull()
+	if sb.ResumeRefusedByFileSystemId != nil {
+		m.ResumeRefusedBy = types.StringValue(sb.GetResumeRefusedByFileSystemId())
+	}
 	// Managed only when the configuration names them.
 	if !m.FileSystems.IsNull() {
 		var diags diag.Diagnostics

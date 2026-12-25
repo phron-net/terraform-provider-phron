@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -34,5 +35,19 @@ func TestSandboxStateReasonsAreAllNamed(t *testing.T) {
 	}
 	if got := enumWord("SANDBOX_STATE_REASON_", sandbox.GetStateReason().String()); got != "resume_failed" {
 		t.Errorf("a resume that could not run reads as %q, want resume_failed", got)
+	}
+}
+
+// The File System that kept a resume from running is reported, and is null when there is none.
+func TestSandboxResumeRefusedByFileSystem(t *testing.T) {
+	m := sandboxModel{FileSystems: types.SetNull(fileSystemType)}
+	id := "fs-1"
+	applySandbox(&m, &phronv1.Sandbox{ResumeRefusedByFileSystemId: &id})
+	if m.ResumeRefusedBy.ValueString() != id {
+		t.Fatalf("got %s", m.ResumeRefusedBy)
+	}
+	applySandbox(&m, &phronv1.Sandbox{})
+	if !m.ResumeRefusedBy.IsNull() {
+		t.Fatalf("got %s, want null", m.ResumeRefusedBy)
 	}
 }
