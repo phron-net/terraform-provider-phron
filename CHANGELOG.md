@@ -1,12 +1,16 @@
 # Changelog
 
-## 0.47.0
+## 0.48.0
 
 - `phron_sandbox` and `phron_sandbox_template` take `file_systems`: up to 4 of your File Systems, each with a `path` and `access` (`read_write`, the default, or `read_only`). The `phron_sandbox_template` data source reports it.
 - On `phron_sandbox` a change is applied in place: a running Sandbox is paused, changed and resumed, which keeps its own files and starts its programs again. Left out, the Sandbox has its template's; `[]` is none. On `phron_sandbox_template` a change replaces the template.
 - `phron_sandbox` reports `resume_refused_by_file_system_id`: the File System that kept the last resume from running.
-- `phron_sandbox` also reports the state reasons `saved_state_too_old` and `saved_state_unchecked`.
 - Requires `github.com/phron-net/api` vX.Y.Z.
+
+## 0.47.0
+
+- `phron_server` has a read-only attribute `resize_given_up_at`: when the last resize was given up, so that the Server runs on with its previous size. It is read on each refresh and is empty after another resize, and after 7 days.
+- `phron_sandbox`'s `state_reason` also names `files_lost`, `saved_state_too_old` and `saved_state_unchecked`.
 
 ## 0.46.3
 

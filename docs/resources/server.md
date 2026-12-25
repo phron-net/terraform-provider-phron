@@ -96,6 +96,7 @@ resource "phron_server" "web" {
 - `ipv4_addresses` (List of String) The IPv4 addresses attached to the Server, its main one first. Empty for a Server with none, which is reachable over IPv6 only. Read from the API on each refresh, so an address attached or detached with phron_ipv4_address shows here after the next refresh.
 - `ipv6_prefix` (String) The Server's public IPv6 prefix.
 - `power` (String) The observed power state, for example "running".
+- `resize_given_up_at` (String) When the last resize of the Server was given up, RFC 3339 in UTC: it did not complete and the Server runs on with the size it had before. Empty otherwise, after another resize is accepted, and after 7 days. Read on each refresh.
 - `ssh_address` (String) The address to ssh to.
 - `state` (String) The lifecycle state, for example "running" or "stopped".
 
