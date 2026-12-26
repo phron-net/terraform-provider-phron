@@ -35,6 +35,7 @@ func TestPlanApplySandbox(t *testing.T) {
 				resource.TestCheckResourceAttr(sandboxAddr, "template_version", "1"),
 				resource.TestCheckResourceAttr(sandboxAddr, "vcpus", "1"),
 				resource.TestCheckResourceAttr(sandboxAddr, "memory_gib", "2"),
+				resource.TestCheckResourceAttr(sandboxAddr, "disk_gib", "4"),
 				resource.TestCheckResourceAttr(sandboxAddr, "workspace_id", "ws-default"),
 				resource.TestCheckResourceAttr(sandboxAddr, "idle_timeout_seconds", "600"),
 				resource.TestCheckResourceAttr(sandboxAddr, "paused_retention_seconds", "2592000"),
@@ -104,6 +105,16 @@ func TestPlanApplySandboxSize(t *testing.T) {
 		resource.TestStep{
 			Config:           sandboxConfig("  vcpus      = 2\n  memory_gib = 8"),
 			ConfigPlanChecks: expectReplace(sandboxAddr),
+		},
+		resource.TestStep{
+			Config:           sandboxConfig("  vcpus      = 2\n  memory_gib = 8\n  disk_gib   = 40"),
+			ConfigPlanChecks: expectReplace(sandboxAddr),
+			Check:            resource.TestCheckResourceAttr(sandboxAddr, "disk_gib", "40"),
+		},
+		resource.TestStep{
+			Config:      sandboxConfig("  disk_gib = 40"),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`(?s)disk_gib.*vcpus|vcpus.*disk_gib`),
 		},
 		resource.TestStep{
 			Config:      sandboxConfig("  vcpus = 2"),

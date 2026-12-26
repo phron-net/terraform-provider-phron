@@ -67,6 +67,10 @@ func (f *fakeSandboxService) makeTemplate(requestID string, s *phronv1.SandboxTe
 		DefaultEgressPolicy: s.GetDefaultEgressPolicy(),
 		CreatedAt:           timestamppb.Now(),
 	}
+	if tpl.DefaultSize.DiskGib == nil {
+		disk := int32(4)
+		tpl.DefaultSize.DiskGib = &disk
+	}
 	f.templates[id] = tpl
 	f.templateByReq[requestID] = id
 	v := f.addVersion(id, image, dockerfile)

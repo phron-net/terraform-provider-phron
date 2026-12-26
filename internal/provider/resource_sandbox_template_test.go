@@ -40,6 +40,7 @@ func TestPlanApplySandboxTemplate(t *testing.T) {
 				resource.TestCheckResourceAttr(templateAddr, "workspace_id", "ws-default"),
 				resource.TestCheckResourceAttr(templateAddr, "vcpus", "2"),
 				resource.TestCheckResourceAttr(templateAddr, "memory_gib", "4"),
+				resource.TestCheckResourceAttr(templateAddr, "disk_gib", "4"),
 				func(s *terraform.State) error {
 					firstID = s.RootModule().Resources[templateAddr].Primary.ID
 					return nil
@@ -68,6 +69,11 @@ func TestPlanApplySandboxTemplate(t *testing.T) {
 			Config:           strings.Replace(templateConfig(imageSourceConfig("ghcr.io/example/agent:1.5"), ""), "vcpus      = 2", "vcpus      = 8", 1),
 			ConfigPlanChecks: expectReplace(templateAddr),
 			Check:            resource.TestCheckResourceAttr(templateAddr, "vcpus", "8"),
+		},
+		resource.TestStep{
+			Config:           strings.Replace(templateConfig(imageSourceConfig("ghcr.io/example/agent:1.5"), "  disk_gib = 30"), "vcpus      = 2", "vcpus      = 8", 1),
+			ConfigPlanChecks: expectReplace(templateAddr),
+			Check:            resource.TestCheckResourceAttr(templateAddr, "disk_gib", "30"),
 		},
 	)
 	if n := fake.liveTemplates(); n != 0 {

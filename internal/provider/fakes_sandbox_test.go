@@ -69,6 +69,10 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 	if m.GetSize() != nil {
 		size = proto.Clone(m.GetSize()).(*phronv1.SandboxSize)
 	}
+	if size.DiskGib == nil {
+		disk := int32(4)
+		size.DiskGib = &disk
+	}
 	workspace := m.GetWorkspaceId()
 	if workspace == "" {
 		workspace = "ws-default"

@@ -47,6 +47,7 @@ type sandboxModel struct {
 	WorkspaceID            types.String `tfsdk:"workspace_id"`
 	VCPUs                  types.Int64  `tfsdk:"vcpus"`
 	MemoryGiB              types.Int64  `tfsdk:"memory_gib"`
+	DiskGiB                types.Int64  `tfsdk:"disk_gib"`
 	IdleTimeoutSeconds     types.Int64  `tfsdk:"idle_timeout_seconds"`
 	MaxLifetimeSeconds     types.Int64  `tfsdk:"max_lifetime_seconds"`
 	PausedRetentionSeconds types.Int64  `tfsdk:"paused_retention_seconds"`
@@ -74,7 +75,8 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		Description: "A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, " +
 			"pauses with its memory and processes kept, and is billed by the second while it runs. " +
 			"Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. " +
-			"A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. " +
+			"A Sandbox is fixed at creation in its template, template version, Location, Workspace and size (vCPUs, memory and disk): changing any of them replaces the Sandbox with a new one. " +
+			"A new Sandbox has 1, 2, 4 or 8 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 22 GiB for each vCPU; the whole disk is billed while it runs. " +
 			"Its timeouts, egress policy and stable name auth change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -123,6 +125,13 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Computed:      true,
 				Description:   "Memory in GiB. Set together with `vcpus`, or both left out for the template's size. Changing it replaces the Sandbox.",
 				Validators:    []validator.Int64{int64validator.AtLeast(1)},
+				PlanModifiers: replaceKeepInt,
+			},
+			"disk_gib": schema.Int64Attribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk. Changing it replaces the Sandbox.",
+				Validators:    []validator.Int64{int64validator.AtLeast(4), int64validator.AlsoRequires(path.MatchRoot("vcpus"), path.MatchRoot("memory_gib"))},
 				PlanModifiers: replaceKeepInt,
 			},
 			"idle_timeout_seconds": schema.Int64Attribute{
@@ -186,6 +195,7 @@ func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 	m.WorkspaceID = types.StringValue(sb.GetWorkspaceId())
 	m.VCPUs = types.Int64Value(int64(sb.GetSize().GetVcpus()))
 	m.MemoryGiB = types.Int64Value(int64(sb.GetSize().GetMemoryGib()))
+	m.DiskGiB = types.Int64Value(int64(sb.GetSize().GetDiskGib()))
 	m.IdleTimeoutSeconds = types.Int64Value(int64(sb.GetIdleTimeoutSeconds()))
 	m.MaxLifetimeSeconds = types.Int64Null()
 	if sb.MaxLifetimeSeconds != nil {
@@ -244,6 +254,10 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 	}
 	if !m.VCPUs.IsNull() && !m.VCPUs.IsUnknown() {
 		body.Size = &phronv1.SandboxSize{Vcpus: int32(m.VCPUs.ValueInt64()), MemoryGib: int32(m.MemoryGiB.ValueInt64())}
+		if !m.DiskGiB.IsNull() && !m.DiskGiB.IsUnknown() {
+			v := int32(m.DiskGiB.ValueInt64())
+			body.Size.DiskGib = &v
+		}
 	}
 	if !m.IdleTimeoutSeconds.IsNull() && !m.IdleTimeoutSeconds.IsUnknown() {
 		v := int32(m.IdleTimeoutSeconds.ValueInt64())

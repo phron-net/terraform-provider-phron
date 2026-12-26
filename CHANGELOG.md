@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.48.0
+
+- `phron_sandbox` and `phron_sandbox_template` have `disk_gib`, the disk in GiB (4 to 22 for each vCPU). Left out, a template's disk is 4 and a Sandbox has its template's. Changing it replaces the resource. The data source `phron_sandbox_template` reports it.
+- A new Sandbox or template comes in 1, 2, 4 or 8 vCPUs with 2, 3 or 4 GiB of memory for each.
+
 ## 0.47.1
 
 - The provider's documentation says that an individual account has API clients too, and what such a client cannot do.

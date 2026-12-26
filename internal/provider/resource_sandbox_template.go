@@ -53,6 +53,7 @@ type sandboxTemplateModel struct {
 	Class            types.String `tfsdk:"class"`
 	VCPUs            types.Int64  `tfsdk:"vcpus"`
 	MemoryGiB        types.Int64  `tfsdk:"memory_gib"`
+	DiskGiB          types.Int64  `tfsdk:"disk_gib"`
 	IdleTimeoutSecs  types.Int64  `tfsdk:"idle_timeout_seconds"`
 	EgressDefault    types.String `tfsdk:"egress_default"`
 	Image            types.String `tfsdk:"image"`
@@ -112,6 +113,13 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 				Description:   "Memory in GiB of the Sandboxes that start from the template. Changing it replaces the template.",
 				Validators:    []validator.Int64{int64validator.AtLeast(1)},
 				PlanModifiers: replaceInt,
+			},
+			"disk_gib": schema.Int64Attribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "Disk in GiB of the Sandboxes that start from the template, 4 to 22 for each vCPU; 4 when left out. Changing it replaces the template.",
+				Validators:    []validator.Int64{int64validator.AtLeast(4)},
+				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown(), int64planmodifier.RequiresReplace()},
 			},
 			"idle_timeout_seconds": schema.Int64Attribute{
 				Optional:      true,
@@ -180,10 +188,15 @@ func templateClassProto(word string) phronv1.SandboxClass {
 // templateSettings is the settings the model names, for a create.
 func templateSettings(m *sandboxTemplateModel) *phronv1.SandboxTemplateSettings {
 	idle := int32(m.IdleTimeoutSecs.ValueInt64())
+	size := &phronv1.SandboxSize{Vcpus: int32(m.VCPUs.ValueInt64()), MemoryGib: int32(m.MemoryGiB.ValueInt64())}
+	if !m.DiskGiB.IsNull() && !m.DiskGiB.IsUnknown() {
+		v := int32(m.DiskGiB.ValueInt64())
+		size.DiskGib = &v
+	}
 	return &phronv1.SandboxTemplateSettings{
 		Name:                      m.Name.ValueString(),
 		Class:                     templateClassProto(m.Class.ValueString()),
-		DefaultSize:               &phronv1.SandboxSize{Vcpus: int32(m.VCPUs.ValueInt64()), MemoryGib: int32(m.MemoryGiB.ValueInt64())},
+		DefaultSize:               size,
 		DefaultIdleTimeoutSeconds: &idle,
 		DefaultEgressPolicy:       &phronv1.SandboxEgressPolicy{DefaultAction: egressActionProto(m.EgressDefault.ValueString())},
 	}
@@ -227,6 +240,7 @@ func applyTemplate(m *sandboxTemplateModel, t *phronv1.SandboxTemplate) {
 	m.Class = types.StringValue(enumWord("SANDBOX_CLASS_", t.GetClass().String()))
 	m.VCPUs = types.Int64Value(int64(t.GetDefaultSize().GetVcpus()))
 	m.MemoryGiB = types.Int64Value(int64(t.GetDefaultSize().GetMemoryGib()))
+	m.DiskGiB = types.Int64Value(int64(t.GetDefaultSize().GetDiskGib()))
 	m.IdleTimeoutSecs = types.Int64Value(int64(t.GetDefaultIdleTimeoutSeconds()))
 	m.EgressDefault = types.StringValue(egressDefaultWord(t))
 	m.PublishedVersion = types.Int64Value(int64(t.GetPublishedVersion()))
