@@ -10,7 +10,9 @@ description: |-
 
 ## Credentials
 
-The provider signs in as an **API client**: an OAuth client-credentials machine user of your Organization, created on the console's API clients page (an Organization Admin makes one, picks its Role, and sees the client ID and secret once). The Role of the API client decides what the provider may do: a Viewer cannot create or delete anything, and a Developer can manage Servers, SSH keys, buckets and its own keys but cannot delete a bucket (destroying a bucket needs the Admin Role).
+The provider signs in as an **API client**: an OAuth client-credentials machine user of your Organization or individual account, created on the console's API clients page (an Organization Admin, or you with an individual account, makes one, picks its Role, and sees the client ID and secret once). The Role of the API client decides what the provider may do: a Viewer cannot create or delete anything, and a Developer can manage Servers, SSH keys, buckets and its own keys but cannot delete a bucket (destroying a bucket needs the Admin Role).
+
+A client of an individual account works in one Workspace with a Workspace Role (Workspace Admin, Developer or Viewer): a resource or data source that leaves out `workspace_id` uses that Workspace. It cannot create a Workspace, read the costs of every Workspace, or buy a Server commitment (so it cannot create or change a Lite Server).
 
 ## Secrets live in the state
 

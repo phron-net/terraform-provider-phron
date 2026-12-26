@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The provider's documentation says that an individual account has API clients too, and what such a client cannot do.
+
 ## 0.47.0
 
 - `phron_server` has a read-only attribute `resize_given_up_at`: when the last resize was given up, so that the Server runs on with its previous size. It is read on each refresh and is empty after another resize, and after 7 days.
