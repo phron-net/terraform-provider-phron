@@ -58,7 +58,7 @@ resource "phron_server" "web" {
 - `memory_gib` (Number) Memory in GiB. It must be an amount the series sells for the vCPUs, a range or fixed figures (the console's create page and the pricing listing show them).
 - `name` (String) The Server's name, 1 to 63 characters. Changing it replaces the Server (the API has no rename).
 - `ssh_key_ids` (Set of String) Ids of saved SSH keys (phron_ssh_key), installed at first boot. At least one is required, except with install_media_ids (no cloud-init: the set may be empty).
-- `vcpus` (Number) Number of vCPUs. Changing the size resizes the Server in place (the disk can grow, never shrink). On a Lite Server, a resize that adds vCPUs, memory or disk that the Organization's commitments do not cover buys them with the Server's commitment (see commitment); the plan shows the amount.
+- `vcpus` (Number) Number of vCPUs. The largest number depends on the Location and the disk kind; a size not offered there is refused with what would work. Changing the size resizes the Server in place (the disk can grow, never shrink). On a Lite Server, a resize that adds vCPUs, memory or disk that the Organization's commitments do not cover buys them with the Server's commitment (see commitment); the plan shows the amount.
 
 ### Optional
 
