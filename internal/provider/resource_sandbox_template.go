@@ -134,7 +134,7 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 			},
 			"file_systems": schema.SetNestedAttribute{
 				Optional: true,
-				Description: "File Systems a Sandbox that starts from the template has, unless the Sandbox says otherwise, at most 4. " +
+				Description: "File Systems a Sandbox that starts from the template has, unless the Sandbox says otherwise, at most 4, for a template of class code only. " +
 					"Each is a File System of the template's Workspace. Changing it replaces the template.",
 				Validators:    []validator.Set{setvalidator.SizeAtMost(maxFileSystems)},
 				NestedObject:  schema.NestedAttributeObject{Attributes: fileSystemAttributes()},
