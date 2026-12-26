@@ -114,7 +114,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"vcpus": schema.Int64Attribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. Changing it replaces the Sandbox.",
+				Description:   "Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. A Sandbox from the `computer` template comes in fixed sizes, with its disk in the price. Changing it replaces the Sandbox.",
 				Validators:    []validator.Int64{int64validator.AtLeast(1)},
 				PlanModifiers: replaceKeepInt,
 			},
