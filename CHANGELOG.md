@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.47.1
 
 - The provider's documentation says that an individual account has API clients too, and what such a client cannot do.
 
