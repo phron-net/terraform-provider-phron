@@ -41,7 +41,7 @@ resource "phron_sandbox" "agent" {
 
 ### Optional
 
-- `disk_gib` (Number) Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk. The disk of a `computer` Sandbox comes with its size: leave this out. Changing it replaces the Sandbox.
+- `disk_gib` (Number) Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk, or the most the vCPUs allow when that is less. The disk of a `computer` Sandbox comes with its size: leave this out. Changing it replaces the Sandbox.
 - `egress_default` (String) What the Sandbox's outgoing connections do when no rule of `egress_rules` matches: `allow` or `deny`. Left out, the Sandbox keeps its template's egress policy. Changed in place; removing it replaces the Sandbox. Private address ranges, Phron's own networks and mail ports 25 and 465 are closed whatever the policy says.
 - `egress_rules` (Attributes List) Egress rules, read in order: the first that matches a connection decides. At most 100. Needs `egress_default`. Changed in place. (see [below for nested schema](#nestedatt--egress_rules))
 - `idle_timeout_seconds` (Number) Seconds without activity after which the Sandbox is paused. Left out, it is the template's default. Changed in place.
