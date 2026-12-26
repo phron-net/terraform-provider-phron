@@ -76,7 +76,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"pauses with its memory and processes kept, and is billed by the second while it runs. " +
 			"Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. " +
 			"A Sandbox is fixed at creation in its template, template version, Location, Workspace and size (vCPUs, memory and disk): changing any of them replaces the Sandbox with a new one. " +
-			"A new Sandbox has 1, 2, 4 or 8 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 22 GiB for each vCPU; the whole disk is billed while it runs. " +
+			"A new `code` Sandbox has 1, 2, 4 or 8 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 22 GiB for each vCPU; the whole disk is billed while it runs. " +
 			"Its timeouts, egress policy and stable name auth change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -116,7 +116,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"vcpus": schema.Int64Attribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. Changing it replaces the Sandbox.",
+				Description:   "Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. A Sandbox from the `computer` template comes in fixed sizes, with its disk in the price. Changing it replaces the Sandbox.",
 				Validators:    []validator.Int64{int64validator.AtLeast(1)},
 				PlanModifiers: replaceKeepInt,
 			},
@@ -130,7 +130,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"disk_gib": schema.Int64Attribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk. Changing it replaces the Sandbox.",
+				Description:   "Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk. The disk of a `computer` Sandbox comes with its size: leave this out. Changing it replaces the Sandbox.",
 				Validators:    []validator.Int64{int64validator.AtLeast(4), int64validator.AlsoRequires(path.MatchRoot("vcpus"), path.MatchRoot("memory_gib"))},
 				PlanModifiers: replaceKeepInt,
 			},
