@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.47.2
 
 - The documentation of `phron_sandbox` and `phron_sandbox_template` describes the `computer` class: a virtual machine with its own kernel, started from Phron's ready `computer` template in fixed sizes.
 
