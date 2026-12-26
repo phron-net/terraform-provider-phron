@@ -33,6 +33,7 @@ output "agent_published_version" {
 ### Read-Only
 
 - `class` (String) `code` or `computer`.
+- `disk_gib` (Number) Disk in GiB of the Sandboxes that start from it.
 - `egress_default` (String) `allow` or `deny`: the default egress action of those Sandboxes.
 - `idle_timeout_seconds` (Number) Seconds without activity before those Sandboxes are paused.
 - `memory_gib` (Number) Memory in GiB of the Sandboxes that start from it.

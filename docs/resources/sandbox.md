@@ -3,12 +3,12 @@
 page_title: "phron_sandbox Resource - phron"
 subcategory: ""
 description: |-
-  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. Its timeouts, egress policy and stable name auth change in place. The state attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
+  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox is fixed at creation in its template, template version, Location, Workspace and size (vCPUs, memory and disk): changing any of them replaces the Sandbox with a new one. A new Sandbox has 1, 2, 4 or 8 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 22 GiB for each vCPU; the whole disk is billed while it runs. Its timeouts, egress policy and stable name auth change in place. The state attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
 ---
 
 # phron_sandbox (Resource)
 
-A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. Its timeouts, egress policy and stable name auth change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
+A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox is fixed at creation in its template, template version, Location, Workspace and size (vCPUs, memory and disk): changing any of them replaces the Sandbox with a new one. A new Sandbox has 1, 2, 4 or 8 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 22 GiB for each vCPU; the whole disk is billed while it runs. Its timeouts, egress policy and stable name auth change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
 
 ## Example Usage
 
@@ -24,6 +24,7 @@ resource "phron_sandbox" "agent" {
   location             = "<location id>"
   vcpus                = 2
   memory_gib           = 4
+  disk_gib             = 20
   idle_timeout_seconds = 900
   max_lifetime_seconds = 86400
 }
@@ -40,6 +41,7 @@ resource "phron_sandbox" "agent" {
 
 ### Optional
 
+- `disk_gib` (Number) Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk. Changing it replaces the Sandbox.
 - `egress_default` (String) What the Sandbox's outgoing connections do when no rule of `egress_rules` matches: `allow` or `deny`. Left out, the Sandbox keeps its template's egress policy. Changed in place; removing it replaces the Sandbox. Private address ranges, Phron's own networks and mail ports 25 and 465 are closed whatever the policy says.
 - `egress_rules` (Attributes List) Egress rules, read in order: the first that matches a connection decides. At most 100. Needs `egress_default`. Changed in place. (see [below for nested schema](#nestedatt--egress_rules))
 - `idle_timeout_seconds` (Number) Seconds without activity after which the Sandbox is paused. Left out, it is the template's default. Changed in place.
