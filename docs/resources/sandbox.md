@@ -49,7 +49,7 @@ resource "phron_sandbox" "agent" {
 - `stable_name` (String) The Sandbox's stable name: it answers at `https://<name>.phronsandbox.com` on port 8080. 3 to 40 lowercase letters, digits and single hyphens, starting with a letter. A name is set once and is never given to another Sandbox, not even after this one is deleted: changing or removing it replaces the Sandbox, and the replacement needs a new name. Set together with `stable_name_auth`.
 - `stable_name_auth` (String) How a request to the stable name is checked: `bearer_token` (the name's own token, `stable_name_token`) or `api_key` (a Phron API Key whose Role may act on the Workspace). Changed in place.
 - `template_version` (Number) The number of the template version to start from, 1 for the first. Left out, the newest published version is used, and this attribute reports the number it used. Changing it replaces the Sandbox; a newer version of the template does not, until you set this to its number.
-- `vcpus` (Number) Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. Changing it replaces the Sandbox.
+- `vcpus` (Number) Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. A Sandbox from the `computer` template comes in fixed sizes, with its disk in the price. Changing it replaces the Sandbox.
 - `workspace_id` (String) The Workspace the Sandbox belongs to. Left out, it is the Organization's default Workspace. Changing it replaces the Sandbox.
 
 ### Read-Only

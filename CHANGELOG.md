@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The documentation of `phron_sandbox` and `phron_sandbox_template` describes the `computer` class: a virtual machine with its own kernel, started from Phron's ready `computer` template in fixed sizes.
+
 ## 0.47.1
 
 - The provider's documentation says that an individual account has API clients too, and what such a client cannot do.
