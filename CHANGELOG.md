@@ -7,6 +7,10 @@
 - `phron_sandbox` reports `resume_refused_by_file_system_id`: the File System that kept the last resume from running.
 - Requires `github.com/phron-net/api` vX.Y.Z.
 
+## 0.47.1
+
+- The provider's documentation says that an individual account has API clients too, and what such a client cannot do.
+
 ## 0.47.0
 
 - `phron_server` has a read-only attribute `resize_given_up_at`: when the last resize was given up, so that the Server runs on with its previous size. It is read on each refresh and is empty after another resize, and after 7 days.

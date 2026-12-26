@@ -117,7 +117,7 @@ func (p *phronProvider) Metadata(_ context.Context, _ provider.MetadataRequest, 
 
 func (p *phronProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Manage Phron Servers and Object Storage through the Phron API, signed in as an API client (an OAuth client-credentials machine user of your Organization).",
+		Description: "Manage Phron Servers and Object Storage through the Phron API, signed in as an API client (an OAuth client-credentials machine user of your Organization or individual account).",
 		Attributes: map[string]schema.Attribute{
 			"client_id": schema.StringAttribute{
 				Optional:    true,

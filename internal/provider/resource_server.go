@@ -270,7 +270,7 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			},
 			"vcpus": schema.Int64Attribute{
 				Required:    true,
-				Description: "Number of vCPUs. Changing the size resizes the Server in place (the disk can grow, never shrink). On a Lite Server, a resize that adds vCPUs, memory or disk that the Organization's commitments do not cover buys them with the Server's commitment (see commitment); the plan shows the amount.",
+				Description: "Number of vCPUs. The largest number depends on the Location and the disk kind; a size not offered there is refused with what would work. Changing the size resizes the Server in place (the disk can grow, never shrink). On a Lite Server, a resize that adds vCPUs, memory or disk that the Organization's commitments do not cover buys them with the Server's commitment (see commitment); the plan shows the amount.",
 			},
 			"memory_gib": schema.Int64Attribute{
 				Required:    true,
