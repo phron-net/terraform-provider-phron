@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.50.0
+
+- A `code` Sandbox or template can have a disk of up to 40 GiB for each vCPU, at most 320 GiB.
+
 ## 0.49.0
 
 - A `code` Sandbox or template can have 16 vCPUs with 32, 48 or 64 GiB of memory, and a disk of up to 176 GiB.
