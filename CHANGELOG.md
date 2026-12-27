@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.52.1
+
+- Destroying a `phron_sandbox` whose disk is being saved as a template waits until the Sandbox is gone. It used to end in an error after 10 minutes.
+
 ## 0.52.0
 
 - `file_systems` also on a Sandbox of class `computer` (a Devbox).
