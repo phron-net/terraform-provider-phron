@@ -4,6 +4,7 @@
 
 - A `code` Sandbox or template can have 16 vCPUs with 32, 48 or 64 GiB of memory, and a disk of up to 176 GiB.
 - `disk_gib` of a `phron_sandbox` from the `computer` template can be larger than the disk its size includes; `computer` Sandboxes also come with 8 vCPUs and 32 GiB.
+- The documentation gives the full address `registry.opentofu.org/phron-net/phron`, which Terraform and OpenTofu both find.
 
 ## 0.48.0
 
