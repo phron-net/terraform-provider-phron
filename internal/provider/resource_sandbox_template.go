@@ -117,7 +117,7 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 			"disk_gib": schema.Int64Attribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "Disk in GiB of the Sandboxes that start from the template, 4 to 22 for each vCPU; 4 when left out. Changing it replaces the template.",
+				Description:   "Disk in GiB of the Sandboxes that start from the template, 4 to 22 for each vCPU, at most 176; 4 when left out. Changing it replaces the template.",
 				Validators:    []validator.Int64{int64validator.AtLeast(4)},
 				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown(), int64planmodifier.RequiresReplace()},
 			},

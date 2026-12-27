@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.49.0
+
+- A `code` Sandbox or template can have 16 vCPUs with 32, 48 or 64 GiB of memory, and a disk of up to 176 GiB.
+- `disk_gib` of a `phron_sandbox` from the `computer` template can be larger than the disk its size includes; `computer` Sandboxes also come with 8 vCPUs and 32 GiB.
+
 ## 0.48.0
 
 - `phron_sandbox` and `phron_sandbox_template` have `disk_gib`, the disk in GiB (4 to 22 for each vCPU). Left out, a template's disk is 4 and a Sandbox has its template's. Changing it replaces the resource. The data source `phron_sandbox_template` reports it.
