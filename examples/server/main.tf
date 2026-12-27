@@ -1,7 +1,7 @@
 terraform {
   required_providers {
     phron = {
-      source = "phron-net/phron"
+      source = "registry.opentofu.org/phron-net/phron"
     }
   }
 }

@@ -24,7 +24,7 @@ A client of an individual account works in one Workspace with a Workspace Role (
 terraform {
   required_providers {
     phron = {
-      source = "phron-net/phron"
+      source = "registry.opentofu.org/phron-net/phron"
     }
   }
 }
