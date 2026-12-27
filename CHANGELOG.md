@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `phron_sandbox_template` takes `repository` (`url`, `ref`, `devcontainer_path`): a version built from the devcontainer.json of a public Git repository, for class `computer`. A change to it publishes a new version in place.
+- `phron_sandbox_template` takes `replace_oldest_unused`: with 20 versions kept, a publish removes the oldest one that nothing uses instead of being refused.
+
 ## 0.52.0
 
 - `file_systems` also on a Sandbox of class `computer` (a Devbox).

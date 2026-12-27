@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -21,6 +22,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
 )
@@ -46,8 +48,9 @@ type sandboxTemplateResource struct {
 }
 
 // sandboxTemplateModel is the phron_sandbox_template resource. Its settings are fixed by the API, so a change to one
-// replaces the template. Its source (image or Dockerfile) is published as a new version in place, and published_version
-// is the number of the newest published version: a phron_sandbox that names it as its template_version moves to it.
+// replaces the template. Its source (image, Dockerfile or repository) is published as a new version in place, and
+// published_version is the number of the newest published version: a phron_sandbox that names it as its
+// template_version moves to it.
 type sandboxTemplateModel struct {
 	ID               types.String `tfsdk:"id"`
 	Name             types.String `tfsdk:"name"`
@@ -64,6 +67,21 @@ type sandboxTemplateModel struct {
 	RegistryPassword types.String `tfsdk:"registry_password"`
 	PublishedVersion types.Int64  `tfsdk:"published_version"`
 	FileSystems      types.Set    `tfsdk:"file_systems"`
+	Repository       types.Object `tfsdk:"repository"`
+	ReplaceOldest    types.Bool   `tfsdk:"replace_oldest_unused"`
+}
+
+// templateRepositoryModel is the `repository` attribute.
+type templateRepositoryModel struct {
+	URL              types.String `tfsdk:"url"`
+	Ref              types.String `tfsdk:"ref"`
+	DevcontainerPath types.String `tfsdk:"devcontainer_path"`
+}
+
+var templateRepositoryTypes = map[string]attr.Type{
+	"url":               types.StringType,
+	"ref":               types.StringType,
+	"devcontainer_path": types.StringType,
 }
 
 func (r *sandboxTemplateResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -75,8 +93,8 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 	replaceKeepString := []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()}
 	replaceInt := []planmodifier.Int64{int64planmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "A Phron Sandbox Template: the image or Dockerfile Sandboxes start from, with the class, size and idle timeout they start with. " +
-			"Its settings are fixed at creation, so changing one replaces the template. Changing `image` or `dockerfile` publishes a new version in place: " +
+		Description: "A Phron Sandbox Template: the image, Dockerfile or repository Sandboxes start from, with the class, size and idle timeout they start with. " +
+			"Its settings are fixed at creation, so changing one replaces the template. Changing `image`, `dockerfile` or `repository` publishes a new version in place: " +
 			"Sandboxes that run an older version are not changed, and `published_version` moves to the new number, which a `phron_sandbox` names as its `template_version` to move to it. " +
 			"Creating or publishing waits until the version is published; a version that fails is an error.",
 		Attributes: map[string]schema.Attribute{
@@ -101,7 +119,7 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 				Optional:      true,
 				Computed:      true,
 				Default:       stringdefault.StaticString("code"),
-				Description:   "`code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel). A template of your own cannot be `computer`: start a `phron_sandbox` from Phron's ready `computer` template. Changing it replaces the template.",
+				Description:   "`code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel). A `repository` needs `computer`. Changing it replaces the template.",
 				Validators:    []validator.String{stringvalidator.OneOf("code", "computer")},
 				PlanModifiers: replaceString,
 			},
@@ -150,13 +168,40 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 			},
 			"image": schema.StringAttribute{
 				Optional:    true,
-				Description: "The OCI image the template boots from, such as `ghcr.io/example/agent:1.4`. Set this or `dockerfile`. Changing it publishes a new version in place.",
+				Description: "The OCI image the template boots from, such as `ghcr.io/example/agent:1.4`. Set one of `image`, `dockerfile` and `repository`. Changing it publishes a new version in place.",
 			},
 			"dockerfile": schema.StringAttribute{
 				Optional: true,
 				Description: "The Dockerfile the image is built from, at most 64 KiB, with no build context: `COPY` and `ADD` of your files fail the build. " +
-					"Set this or `image`. Changing it publishes a new version in place. Use `file(\"Dockerfile\")` to read it from a file.",
+					"Set one of `image`, `dockerfile` and `repository`. Changing it publishes a new version in place. Use `file(\"Dockerfile\")` to read it from a file.",
 				Validators: []validator.String{stringvalidator.LengthAtMost(maxDockerfileChars)},
+			},
+			"repository": schema.SingleNestedAttribute{
+				Optional: true,
+				Description: "A public Git repository whose devcontainer.json is built into the image, for a template of class `computer`. " +
+					"Set one of `image`, `dockerfile` and `repository`. Changing it publishes a new version in place. " +
+					"A new commit on a branch changes nothing here: name a commit in `ref` to publish it.",
+				Attributes: map[string]schema.Attribute{
+					"url": schema.StringAttribute{
+						Required:    true,
+						Description: "The `https://` clone URL of a public repository, with no user, password, query or fragment.",
+					},
+					"ref": schema.StringAttribute{
+						Optional:    true,
+						Description: "A branch, a tag or a full commit hash. Left out, the repository's default branch.",
+					},
+					"devcontainer_path": schema.StringAttribute{
+						Optional:    true,
+						Description: "The devcontainer.json to build, relative to the repository's root. Left out, `.devcontainer/devcontainer.json`, else `.devcontainer.json`.",
+					},
+				},
+			},
+			"replace_oldest_unused": schema.BoolAttribute{
+				Optional: true,
+				Description: "What publishing does when the template already keeps 20 versions. Left out or false, the publish is refused. " +
+					"True, the oldest version that nothing uses is removed first, and its stored image is no longer billed. " +
+					"A version is in use while a Sandbox made from it exists or a template saved from such a Sandbox holds it, " +
+					"and the newest published version is never removed. A change to it alone publishes nothing.",
 			},
 			"registry_username": schema.StringAttribute{
 				Optional:    true,
@@ -177,11 +222,13 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 
 func (r *sandboxTemplateResource) ConfigValidators(context.Context) []resource.ConfigValidator {
 	return []resource.ConfigValidator{
-		resourcevalidator.ExactlyOneOf(path.MatchRoot("image"), path.MatchRoot("dockerfile")),
+		resourcevalidator.ExactlyOneOf(path.MatchRoot("image"), path.MatchRoot("dockerfile"), path.MatchRoot("repository")),
 		resourcevalidator.RequiredTogether(path.MatchRoot("registry_username"), path.MatchRoot("registry_password")),
 		// The API takes pull credentials for an image only: a Dockerfile's base image is pulled without them.
 		resourcevalidator.Conflicting(path.MatchRoot("registry_username"), path.MatchRoot("dockerfile")),
 		resourcevalidator.Conflicting(path.MatchRoot("registry_password"), path.MatchRoot("dockerfile")),
+		resourcevalidator.Conflicting(path.MatchRoot("registry_username"), path.MatchRoot("repository")),
+		resourcevalidator.Conflicting(path.MatchRoot("registry_password"), path.MatchRoot("repository")),
 	}
 }
 
@@ -231,6 +278,42 @@ func egressDefaultWord(t *phronv1.SandboxTemplate) string {
 // isDockerfile is true when the model's source is a Dockerfile rather than an image.
 func isDockerfile(m *sandboxTemplateModel) bool {
 	return !m.Dockerfile.IsNull() && !m.Dockerfile.IsUnknown()
+}
+
+// isRepository is true when the model's source is a repository.
+func isRepository(m *sandboxTemplateModel) bool {
+	return !m.Repository.IsNull() && !m.Repository.IsUnknown()
+}
+
+// repositorySource is the repository a model names.
+func repositorySource(ctx context.Context, m *sandboxTemplateModel, diags *diag.Diagnostics) *phronv1.SandboxTemplateRepository {
+	var r templateRepositoryModel
+	diags.Append(m.Repository.As(ctx, &r, basetypes.ObjectAsOptions{})...)
+	return &phronv1.SandboxTemplateRepository{
+		Url:              r.URL.ValueString(),
+		Ref:              r.Ref.ValueString(),
+		DevcontainerPath: r.DevcontainerPath.ValueString(),
+	}
+}
+
+// readRepository is the `repository` of an imported template. The API reports the devcontainer.json that was built,
+// asked for or not, so one of the two the API looks for by itself reads back as left out.
+func readRepository(source *phronv1.SandboxTemplateRepositorySource) types.Object {
+	optional := func(s string) types.String {
+		if s == "" {
+			return types.StringNull()
+		}
+		return types.StringValue(s)
+	}
+	devcontainer := source.GetDevcontainerPath()
+	if devcontainer == ".devcontainer/devcontainer.json" || devcontainer == ".devcontainer.json" {
+		devcontainer = ""
+	}
+	return types.ObjectValueMust(templateRepositoryTypes, map[string]attr.Value{
+		"url":               types.StringValue(source.GetUrl()),
+		"ref":               optional(source.GetRef()),
+		"devcontainer_path": optional(devcontainer),
+	})
 }
 
 // imageSource is the image a model names, with its pull credentials when it has them.
@@ -365,9 +448,16 @@ func (r *sandboxTemplateResource) Create(ctx context.Context, req resource.Creat
 	} else {
 		body := &phronv1.CreateSandboxTemplateRequest{
 			Settings:    settings,
-			Image:       imageSource(&m),
 			WorkspaceId: m.WorkspaceID.ValueString(),
 			RequestId:   requestID,
+		}
+		if isRepository(&m) {
+			body.Repository = repositorySource(ctx, &m, &resp.Diagnostics)
+			if resp.Diagnostics.HasError() {
+				return
+			}
+		} else {
+			body.Image = imageSource(&m)
 		}
 		err = retryUnavailable(ctx, func() error {
 			res, err := r.clients.Sandbox.CreateSandboxTemplate(ctx, connect.NewRequest(body))
@@ -398,8 +488,8 @@ func (r *sandboxTemplateResource) Create(ctx context.Context, req resource.Creat
 }
 
 // doRead refreshes the model from the API; gone is true when the template does not exist or is deleted. An imported
-// template has no source in its state: an image its newest version booted from is read back as the source, and a
-// Dockerfile build has none to read back.
+// template has no source in its state: the repository its newest version was built from, or the image it booted from,
+// is read back as the source, and a Dockerfile build has none to read back.
 func (r *sandboxTemplateResource) doRead(ctx context.Context, m *sandboxTemplateModel) (gone bool, err error) {
 	res, err := r.clients.Sandbox.GetSandboxTemplate(ctx, connect.NewRequest(&phronv1.GetSandboxTemplateRequest{TemplateId: m.ID.ValueString()}))
 	if isNotFound(err) {
@@ -413,12 +503,15 @@ func (r *sandboxTemplateResource) doRead(ctx context.Context, m *sandboxTemplate
 		return true, nil
 	}
 	applyTemplate(m, t)
-	if m.Image.IsNull() && m.Dockerfile.IsNull() && t.GetPublishedVersion() > 0 {
+	if m.Image.IsNull() && m.Dockerfile.IsNull() && m.Repository.IsNull() && t.GetPublishedVersion() > 0 {
 		v, err := templateVersionByNumber(ctx, r.clients, t.GetId(), t.GetPublishedVersion())
 		if err != nil {
 			return false, err
 		}
-		if v != nil && v.GetBuildId() == "" && v.GetImage() != "" {
+		switch {
+		case v.GetRepository() != nil:
+			m.Repository = readRepository(v.GetRepository())
+		case v.GetBuildId() == "" && v.GetImage() != "":
 			m.Image = types.StringValue(v.GetImage())
 		}
 	}
@@ -454,15 +547,21 @@ func (r *sandboxTemplateResource) Update(ctx context.Context, req resource.Updat
 	}
 	plan.ID = prior.ID
 	templateID := prior.ID.ValueString()
-	if !plan.Image.Equal(prior.Image) || !plan.Dockerfile.Equal(prior.Dockerfile) {
+	if !plan.Image.Equal(prior.Image) || !plan.Dockerfile.Equal(prior.Dockerfile) || !plan.Repository.Equal(prior.Repository) {
 		requestID, err := newRequestID()
 		if err != nil {
 			addErr(&resp.Diagnostics, "Publishing a version of the Sandbox Template failed", err)
 			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
 			return
 		}
-		body := &phronv1.PublishSandboxTemplateVersionRequest{TemplateId: templateID, RequestId: requestID}
-		if isDockerfile(&plan) {
+		body := &phronv1.PublishSandboxTemplateVersionRequest{TemplateId: templateID, RequestId: requestID, ReplaceOldestUnused: plan.ReplaceOldest.ValueBool()}
+		if isRepository(&plan) {
+			repository := repositorySource(ctx, &plan, &resp.Diagnostics)
+			if resp.Diagnostics.HasError() {
+				return
+			}
+			body.Source = &phronv1.PublishSandboxTemplateVersionRequest_Repository{Repository: repository}
+		} else if isDockerfile(&plan) {
 			body.Source = &phronv1.PublishSandboxTemplateVersionRequest_Dockerfile{Dockerfile: &phronv1.SandboxTemplateDockerfile{Dockerfile: plan.Dockerfile.ValueString()}}
 		} else {
 			body.Source = &phronv1.PublishSandboxTemplateVersionRequest_Image{Image: imageSource(&plan)}

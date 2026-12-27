@@ -127,6 +127,40 @@ func TestPlanApplySandboxTemplateFailedVersion(t *testing.T) {
 	}
 }
 
+// A repository is a source of its own: a new ref publishes a version in place, which carries replace_oldest_unused,
+// a change to that alone publishes nothing, and an import reads the repository back.
+func TestPlanApplySandboxTemplateFromRepository(t *testing.T) {
+	fake := newFakeSandboxService()
+	config := func(ref, replace string) string {
+		source := fmt.Sprintf("  class = \"computer\"\n  repository = { url = \"https://git.example/a\", ref = %q }", ref)
+		return templateConfig(source, replace)
+	}
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{
+			Config: config("v1", ""),
+			Check:  resource.TestCheckResourceAttr(templateAddr, "published_version", "1"),
+		},
+		resource.TestStep{
+			Config:           config("v2", "  replace_oldest_unused = true"),
+			ConfigPlanChecks: expectUpdate(templateAddr),
+			Check:            resource.TestCheckResourceAttr(templateAddr, "published_version", "2"),
+		},
+		resource.TestStep{
+			Config:           config("v2", ""),
+			ConfigPlanChecks: expectUpdate(templateAddr),
+			Check:            resource.TestCheckResourceAttr(templateAddr, "published_version", "2"),
+		},
+		resource.TestStep{
+			ResourceName:      templateAddr,
+			ImportState:       true,
+			ImportStateVerify: true,
+		},
+	)
+	if len(fake.replacedOldest) != 1 || !fake.replacedOldest[0] {
+		t.Fatalf("replace_oldest_unused of the publishes was %v", fake.replacedOldest)
+	}
+}
+
 // The source and the registry credentials are checked before any call.
 func TestPlanApplySandboxTemplateValidation(t *testing.T) {
 	fake := newFakeSandboxService()

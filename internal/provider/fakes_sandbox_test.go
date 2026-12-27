@@ -42,6 +42,8 @@ type fakeSandboxService struct {
 	templateByReq map[string]string
 	nextTemplate  int
 	nextVersion   int
+	// replacedOldest is replace_oldest_unused of every publish, in order.
+	replacedOldest []bool
 }
 
 func newFakeSandboxService() *fakeSandboxService {

@@ -26,6 +26,7 @@ func (f *fakeSandboxService) CreateSandboxTemplate(_ context.Context, req *conne
 	if err != nil {
 		return nil, err
 	}
+	setRepository(v, m.GetRepository())
 	return connect.NewResponse(&phronv1.CreateSandboxTemplateResponse{Template: proto.Clone(tpl).(*phronv1.SandboxTemplate), Version: proto.Clone(v).(*phronv1.SandboxTemplateVersion)}), nil
 }
 
@@ -107,11 +108,26 @@ func (f *fakeSandboxService) PublishSandboxTemplateVersion(_ context.Context, re
 	image, dockerfile := "", ""
 	if img := m.GetImage(); img != nil {
 		image = img.GetImage()
-	} else {
+	} else if m.GetRepository() == nil {
 		dockerfile = m.GetDockerfile().GetDockerfile()
 	}
 	v := f.addVersion(t.GetId(), image, dockerfile)
+	setRepository(v, m.GetRepository())
+	f.replacedOldest = append(f.replacedOldest, m.GetReplaceOldestUnused())
 	return connect.NewResponse(&phronv1.PublishSandboxTemplateVersionResponse{Version: proto.Clone(v).(*phronv1.SandboxTemplateVersion)}), nil
+}
+
+// setRepository records on a version the repository it was asked from, with the devcontainer.json the platform found.
+func setRepository(v *phronv1.SandboxTemplateVersion, r *phronv1.SandboxTemplateRepository) {
+	if r == nil {
+		return
+	}
+	devcontainer := r.GetDevcontainerPath()
+	if devcontainer == "" {
+		devcontainer = ".devcontainer/devcontainer.json"
+	}
+	v.Image = "registry.example/built:1"
+	v.Repository = &phronv1.SandboxTemplateRepositorySource{Url: r.GetUrl(), Ref: r.GetRef(), DevcontainerPath: devcontainer}
 }
 
 // advanceVersion moves a version one step on, as the platform does between two reads.

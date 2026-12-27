@@ -3,12 +3,12 @@
 page_title: "phron_sandbox_template Resource - phron"
 subcategory: ""
 description: |-
-  A Phron Sandbox Template: the image or Dockerfile Sandboxes start from, with the class, size and idle timeout they start with. Its settings are fixed at creation, so changing one replaces the template. Changing image or dockerfile publishes a new version in place: Sandboxes that run an older version are not changed, and published_version moves to the new number, which a phron_sandbox names as its template_version to move to it. Creating or publishing waits until the version is published; a version that fails is an error.
+  A Phron Sandbox Template: the image, Dockerfile or repository Sandboxes start from, with the class, size and idle timeout they start with. Its settings are fixed at creation, so changing one replaces the template. Changing image, dockerfile or repository publishes a new version in place: Sandboxes that run an older version are not changed, and published_version moves to the new number, which a phron_sandbox names as its template_version to move to it. Creating or publishing waits until the version is published; a version that fails is an error.
 ---
 
 # phron_sandbox_template (Resource)
 
-A Phron Sandbox Template: the image or Dockerfile Sandboxes start from, with the class, size and idle timeout they start with. Its settings are fixed at creation, so changing one replaces the template. Changing `image` or `dockerfile` publishes a new version in place: Sandboxes that run an older version are not changed, and `published_version` moves to the new number, which a `phron_sandbox` names as its `template_version` to move to it. Creating or publishing waits until the version is published; a version that fails is an error.
+A Phron Sandbox Template: the image, Dockerfile or repository Sandboxes start from, with the class, size and idle timeout they start with. Its settings are fixed at creation, so changing one replaces the template. Changing `image`, `dockerfile` or `repository` publishes a new version in place: Sandboxes that run an older version are not changed, and `published_version` moves to the new number, which a `phron_sandbox` names as its `template_version` to move to it. Creating or publishing waits until the version is published; a version that fails is an error.
 
 ## Example Usage
 
@@ -37,15 +37,17 @@ resource "phron_sandbox_template" "agent" {
 
 ### Optional
 
-- `class` (String) `code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel). A template of your own cannot be `computer`: start a `phron_sandbox` from Phron's ready `computer` template. Changing it replaces the template.
+- `class` (String) `code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel). A `repository` needs `computer`. Changing it replaces the template.
 - `disk_gib` (Number) Disk in GiB of the Sandboxes that start from the template, 4 to 40 for each vCPU, at most 320; 4 when left out. Changing it replaces the template.
-- `dockerfile` (String) The Dockerfile the image is built from, at most 64 KiB, with no build context: `COPY` and `ADD` of your files fail the build. Set this or `image`. Changing it publishes a new version in place. Use `file("Dockerfile")` to read it from a file.
+- `dockerfile` (String) The Dockerfile the image is built from, at most 64 KiB, with no build context: `COPY` and `ADD` of your files fail the build. Set one of `image`, `dockerfile` and `repository`. Changing it publishes a new version in place. Use `file("Dockerfile")` to read it from a file.
 - `egress_default` (String) `allow` (the default) or `deny`: what an outgoing connection of a Sandbox that starts from the template does when no rule of the Sandbox's own policy matches it. Changing it replaces the template.
 - `file_systems` (Attributes Set) File Systems a Sandbox that starts from the template has, unless the Sandbox says otherwise, at most 4. Each is a File System of the template's Workspace. Changing it replaces the template. (see [below for nested schema](#nestedatt--file_systems))
 - `idle_timeout_seconds` (Number) Seconds without activity after which a Sandbox that starts from the template is paused; 600 (10 minutes) by default. Changing it replaces the template.
-- `image` (String) The OCI image the template boots from, such as `ghcr.io/example/agent:1.4`. Set this or `dockerfile`. Changing it publishes a new version in place.
+- `image` (String) The OCI image the template boots from, such as `ghcr.io/example/agent:1.4`. Set one of `image`, `dockerfile` and `repository`. Changing it publishes a new version in place.
 - `registry_password` (String, Sensitive) The password that pulls a private `image`. Write-only at the API: it is kept in the state and never read back.
 - `registry_username` (String) The user that pulls a private `image`. Set with `registry_password`. Not read back from the API: a change to it alone publishes nothing.
+- `replace_oldest_unused` (Boolean) What publishing does when the template already keeps 20 versions. Left out or false, the publish is refused. True, the oldest version that nothing uses is removed first, and its stored image is no longer billed. A version is in use while a Sandbox made from it exists or a template saved from such a Sandbox holds it, and the newest published version is never removed. A change to it alone publishes nothing.
+- `repository` (Attributes) A public Git repository whose devcontainer.json is built into the image, for a template of class `computer`. Set one of `image`, `dockerfile` and `repository`. Changing it publishes a new version in place. A new commit on a branch changes nothing here: name a commit in `ref` to publish it. (see [below for nested schema](#nestedatt--repository))
 - `workspace_id` (String) The Workspace that owns the template. Left out, it is the Organization's default Workspace. Changing it replaces the template.
 
 ### Read-Only
@@ -64,6 +66,18 @@ Required:
 Optional:
 
 - `access` (String) `read_write` (the default) or `read_only`, which refuses every write in the folder.
+
+<a id="nestedatt--repository"></a>
+### Nested Schema for `repository`
+
+Required:
+
+- `url` (String) The `https://` clone URL of a public repository, with no user, password, query or fragment.
+
+Optional:
+
+- `devcontainer_path` (String) The devcontainer.json to build, relative to the repository's root. Left out, `.devcontainer/devcontainer.json`, else `.devcontainer.json`.
+- `ref` (String) A branch, a tag or a full commit hash. Left out, the repository's default branch.
 
 ## Import
 
