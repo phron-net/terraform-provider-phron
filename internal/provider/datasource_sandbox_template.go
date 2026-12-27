@@ -26,6 +26,7 @@ type sandboxTemplateDataModel struct {
 	Class            types.String `tfsdk:"class"`
 	VCPUs            types.Int64  `tfsdk:"vcpus"`
 	MemoryGiB        types.Int64  `tfsdk:"memory_gib"`
+	DiskGiB          types.Int64  `tfsdk:"disk_gib"`
 	IdleTimeoutSecs  types.Int64  `tfsdk:"idle_timeout_seconds"`
 	EgressDefault    types.String `tfsdk:"egress_default"`
 	PublishedVersion types.Int64  `tfsdk:"published_version"`
@@ -47,6 +48,7 @@ func (d *sandboxTemplateDataSource) Schema(_ context.Context, _ datasource.Schem
 			"class":                schema.StringAttribute{Computed: true, Description: "`code` or `computer`."},
 			"vcpus":                schema.Int64Attribute{Computed: true, Description: "Virtual CPUs of the Sandboxes that start from it."},
 			"memory_gib":           schema.Int64Attribute{Computed: true, Description: "Memory in GiB of the Sandboxes that start from it."},
+			"disk_gib":             schema.Int64Attribute{Computed: true, Description: "Disk in GiB of the Sandboxes that start from it."},
 			"idle_timeout_seconds": schema.Int64Attribute{Computed: true, Description: "Seconds without activity before those Sandboxes are paused."},
 			"egress_default":       schema.StringAttribute{Computed: true, Description: "`allow` or `deny`: the default egress action of those Sandboxes."},
 			"published_version":    schema.Int64Attribute{Computed: true, Description: "The number of the newest published version; 0 while none is published."},
@@ -81,6 +83,7 @@ func (d *sandboxTemplateDataSource) Read(ctx context.Context, req datasource.Rea
 	m.Class = types.StringValue(enumWord("SANDBOX_CLASS_", t.GetClass().String()))
 	m.VCPUs = types.Int64Value(int64(t.GetDefaultSize().GetVcpus()))
 	m.MemoryGiB = types.Int64Value(int64(t.GetDefaultSize().GetMemoryGib()))
+	m.DiskGiB = types.Int64Value(int64(t.GetDefaultSize().GetDiskGib()))
 	m.IdleTimeoutSecs = types.Int64Value(int64(t.GetDefaultIdleTimeoutSeconds()))
 	m.EgressDefault = types.StringValue(egressDefaultWord(t))
 	m.PublishedVersion = types.Int64Value(int64(t.GetPublishedVersion()))

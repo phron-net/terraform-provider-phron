@@ -3,12 +3,12 @@
 page_title: "phron_sandbox Resource - phron"
 subcategory: ""
 description: |-
-  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (file_systems). A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. Its timeouts, egress policy and stable name auth change in place. The state attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
+  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (file_systems). A Sandbox is fixed at creation in its template, template version, Location, Workspace and size (vCPUs, memory and disk): changing any of them replaces the Sandbox with a new one. A new code Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 22 GiB for each vCPU, at most 176 GiB; the whole disk is billed while it runs. Its timeouts, egress policy and stable name auth change in place. The state attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
 ---
 
 # phron_sandbox (Resource)
 
-A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (`file_systems`). A Sandbox is fixed at creation in its template, template version, Location, Workspace and size: changing any of them replaces the Sandbox with a new one. Its timeouts, egress policy and stable name auth change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
+A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (`file_systems`). A Sandbox is fixed at creation in its template, template version, Location, Workspace and size (vCPUs, memory and disk): changing any of them replaces the Sandbox with a new one. A new `code` Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 22 GiB for each vCPU, at most 176 GiB; the whole disk is billed while it runs. Its timeouts, egress policy and stable name auth change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
 
 ## Example Usage
 
@@ -24,6 +24,7 @@ resource "phron_sandbox" "agent" {
   location             = "<location id>"
   vcpus                = 2
   memory_gib           = 4
+  disk_gib             = 20
   idle_timeout_seconds = 900
   max_lifetime_seconds = 86400
 
@@ -43,6 +44,7 @@ resource "phron_sandbox" "agent" {
 
 ### Optional
 
+- `disk_gib` (Number) Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk, or the most the vCPUs allow when that is less. A `computer` Sandbox has the disk its size includes, or a larger one set here (up to 33 GiB for each vCPU, at most 160 GiB); only the GiB above the included disk are billed. Changing it replaces the Sandbox.
 - `egress_default` (String) What the Sandbox's outgoing connections do when no rule of `egress_rules` matches: `allow` or `deny`. Left out, the Sandbox keeps its template's egress policy. Changed in place; removing it replaces the Sandbox. Private address ranges, Phron's own networks and mail ports 25 and 465 are closed whatever the policy says.
 - `egress_rules` (Attributes List) Egress rules, read in order: the first that matches a connection decides. At most 100. Needs `egress_default`. Changed in place. (see [below for nested schema](#nestedatt--egress_rules))
 - `file_systems` (Attributes Set) File Systems the Sandbox sees as folders, at most 4, for a Sandbox of class code only; every Sandbox and Server that uses one sees the same files. Left out, the Sandbox has its template's, and what another client changes is not a difference to apply; `[]` is none. Changed in place: a running Sandbox is paused, changed and resumed, which keeps its own files and starts its programs again. Removing the argument leaves what is attached. (see [below for nested schema](#nestedatt--file_systems))
@@ -53,7 +55,7 @@ resource "phron_sandbox" "agent" {
 - `stable_name` (String) The Sandbox's stable name: it answers at `https://<name>.phronsandbox.com` on port 8080. 3 to 40 lowercase letters, digits and single hyphens, starting with a letter. A name is set once and is never given to another Sandbox, not even after this one is deleted: changing or removing it replaces the Sandbox, and the replacement needs a new name. Set together with `stable_name_auth`.
 - `stable_name_auth` (String) How a request to the stable name is checked: `bearer_token` (the name's own token, `stable_name_token`) or `api_key` (a Phron API Key whose Role may act on the Workspace). Changed in place.
 - `template_version` (Number) The number of the template version to start from, 1 for the first. Left out, the newest published version is used, and this attribute reports the number it used. Changing it replaces the Sandbox; a newer version of the template does not, until you set this to its number.
-- `vcpus` (Number) Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. Changing it replaces the Sandbox.
+- `vcpus` (Number) Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. A Sandbox from the `computer` template comes in fixed sizes, each with a disk included in its price. Changing it replaces the Sandbox.
 - `workspace_id` (String) The Workspace the Sandbox belongs to. Left out, it is the Organization's default Workspace. Changing it replaces the Sandbox.
 
 ### Read-Only

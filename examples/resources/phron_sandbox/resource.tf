@@ -9,6 +9,7 @@ resource "phron_sandbox" "agent" {
   location             = "<location id>"
   vcpus                = 2
   memory_gib           = 4
+  disk_gib             = 20
   idle_timeout_seconds = 900
   max_lifetime_seconds = 86400
 

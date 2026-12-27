@@ -33,6 +33,7 @@ output "agent_published_version" {
 ### Read-Only
 
 - `class` (String) `code` or `computer`.
+- `disk_gib` (Number) Disk in GiB of the Sandboxes that start from it.
 - `egress_default` (String) `allow` or `deny`: the default egress action of those Sandboxes.
 - `file_systems` (Attributes Set) The File Systems those Sandboxes have, unless a Sandbox says otherwise. (see [below for nested schema](#nestedatt--file_systems))
 - `idle_timeout_seconds` (Number) Seconds without activity before those Sandboxes are paused.

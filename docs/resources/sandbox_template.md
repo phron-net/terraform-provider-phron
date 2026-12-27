@@ -22,6 +22,7 @@ resource "phron_sandbox_template" "agent" {
   image      = "ghcr.io/example/agent:1.4"
   vcpus      = 2
   memory_gib = 4
+  disk_gib   = 10
 }
 ```
 
@@ -36,7 +37,8 @@ resource "phron_sandbox_template" "agent" {
 
 ### Optional
 
-- `class` (String) `code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel, not available yet). Changing it replaces the template.
+- `class` (String) `code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel). A template of your own cannot be `computer`: start a `phron_sandbox` from Phron's ready `computer` template. Changing it replaces the template.
+- `disk_gib` (Number) Disk in GiB of the Sandboxes that start from the template, 4 to 22 for each vCPU, at most 176; 4 when left out. Changing it replaces the template.
 - `dockerfile` (String) The Dockerfile the image is built from, at most 64 KiB, with no build context: `COPY` and `ADD` of your files fail the build. Set this or `image`. Changing it publishes a new version in place. Use `file("Dockerfile")` to read it from a file.
 - `egress_default` (String) `allow` (the default) or `deny`: what an outgoing connection of a Sandbox that starts from the template does when no rule of the Sandbox's own policy matches it. Changing it replaces the template.
 - `file_systems` (Attributes Set) File Systems a Sandbox that starts from the template has, unless the Sandbox says otherwise, at most 4, for a template of class code only. Each is a File System of the template's Workspace. Changing it replaces the template. (see [below for nested schema](#nestedatt--file_systems))

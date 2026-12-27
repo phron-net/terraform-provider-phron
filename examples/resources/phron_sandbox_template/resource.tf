@@ -7,4 +7,5 @@ resource "phron_sandbox_template" "agent" {
   image      = "ghcr.io/example/agent:1.4"
   vcpus      = 2
   memory_gib = 4
+  disk_gib   = 10
 }

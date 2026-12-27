@@ -1,11 +1,26 @@
 # Changelog
 
-## 0.48.0
+## 0.50.0
 
 - `phron_sandbox` and `phron_sandbox_template` of class code take `file_systems`: up to 4 of your File Systems, each with a `path` and `access` (`read_write`, the default, or `read_only`). The `phron_sandbox_template` data source reports it.
 - On `phron_sandbox` a change is applied in place: a running Sandbox is paused, changed and resumed, which keeps its own files and starts its programs again. Left out, the Sandbox has its template's; `[]` is none. On `phron_sandbox_template` a change replaces the template.
 - `phron_sandbox` reports `resume_refused_by_file_system_id`: the File System that kept the last resume from running.
 - Requires `github.com/phron-net/api` vX.Y.Z.
+
+## 0.49.0
+
+- A `code` Sandbox or template can have 16 vCPUs with 32, 48 or 64 GiB of memory, and a disk of up to 176 GiB.
+- `disk_gib` of a `phron_sandbox` from the `computer` template can be larger than the disk its size includes; `computer` Sandboxes also come with 8 vCPUs and 32 GiB.
+- The documentation gives the full address `registry.opentofu.org/phron-net/phron`, which Terraform and OpenTofu both find.
+
+## 0.48.0
+
+- `phron_sandbox` and `phron_sandbox_template` have `disk_gib`, the disk in GiB (4 to 22 for each vCPU). Left out, a template's disk is 4 and a Sandbox has its template's. Changing it replaces the resource. The data source `phron_sandbox_template` reports it.
+- A new `code` Sandbox or template comes in 1, 2, 4 or 8 vCPUs with 2, 3 or 4 GiB of memory for each.
+
+## 0.47.2
+
+- The documentation of `phron_sandbox` and `phron_sandbox_template` describes the `computer` class: a virtual machine with its own kernel, started from Phron's ready `computer` template in fixed sizes.
 
 ## 0.47.1
 
