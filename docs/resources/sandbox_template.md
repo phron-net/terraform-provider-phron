@@ -67,6 +67,7 @@ Optional:
 
 - `access` (String) `read_write` (the default) or `read_only`, which refuses every write in the folder.
 
+
 <a id="nestedatt--repository"></a>
 ### Nested Schema for `repository`
 
