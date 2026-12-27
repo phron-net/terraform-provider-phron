@@ -30,8 +30,13 @@ var (
 	_ resource.ResourceWithConfigValidators = (*sandboxResource)(nil)
 )
 
-// sandboxTimeout bounds the wait for a Sandbox to be running, and for a deleted one to be gone.
+// sandboxTimeout bounds the wait for a Sandbox to be running or paused.
 var sandboxTimeout = 10 * time.Minute
+
+// sandboxDeleteTimeout bounds the wait for a deleted Sandbox to be gone. A Sandbox whose disk is being saved as a template is gone
+// only after that save, which takes longer the larger the disk is; an ordinary delete ends within a minute or two. A state of
+// deleting is not taken as gone, because the Sandbox still uses its File Systems until then.
+var sandboxDeleteTimeout = 4 * time.Hour
 
 // NewSandboxResource returns the phron_sandbox resource.
 func NewSandboxResource() resource.Resource { return &sandboxResource{} }
@@ -468,7 +473,7 @@ func (r *sandboxResource) Delete(ctx context.Context, req resource.DeleteRequest
 		return
 	}
 	id := m.ID.ValueString()
-	err := deleteUntilGone(ctx, "the Sandbox to be deleted", sandboxTimeout,
+	err := deleteUntilGone(ctx, "the Sandbox to be deleted", sandboxDeleteTimeout,
 		func(ctx context.Context) error {
 			return retryUnavailable(ctx, func() error {
 				_, err := r.clients.Sandbox.DeleteSandbox(ctx, connect.NewRequest(&phronv1.DeleteSandboxRequest{SandboxId: id}))
