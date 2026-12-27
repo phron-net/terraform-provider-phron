@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.52.0
+
+- `file_systems` also on a Sandbox of class `computer` (a Devbox).
+
 ## 0.51.0
 
 - `phron_sandbox` and `phron_sandbox_template` of class code take `file_systems`: up to 4 of your File Systems, each with a `path` and `access` (`read_write`, the default, or `read_only`). The `phron_sandbox_template` data source reports it.

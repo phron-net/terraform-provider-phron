@@ -163,7 +163,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 			"file_systems": schema.SetNestedAttribute{
 				Optional: true,
-				Description: "File Systems the Sandbox sees as folders, at most 4, for a Sandbox of class code only; every Sandbox and Server that uses one sees the same files. " +
+				Description: "File Systems the Sandbox sees as folders, at most 4; every Sandbox and Server that uses one sees the same files. " +
 					"Left out, the Sandbox has its template's, and what another client changes is not a difference to apply; `[]` is none. " +
 					"Changed in place: a running Sandbox is paused, changed and resumed, which keeps its own files and starts its programs again. " +
 					"Removing the argument leaves what is attached.",
