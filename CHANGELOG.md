@@ -3,6 +3,7 @@
 ## 0.52.0
 
 - `file_systems` also on a Sandbox of class `computer` (a Devbox).
+- Requires `github.com/phron-net/api` v0.169.0.
 
 ## 0.51.0
 
