@@ -9,7 +9,7 @@
 - `phron_sandbox` and `phron_sandbox_template` of class code take `file_systems`: up to 4 of your File Systems, each with a `path` and `access` (`read_write`, the default, or `read_only`). The `phron_sandbox_template` data source reports it.
 - On `phron_sandbox` a change is applied in place: a running Sandbox is paused, changed and resumed, which keeps its own files and starts its programs again. Left out, the Sandbox has its template's; `[]` is none. On `phron_sandbox_template` a change replaces the template.
 - `phron_sandbox` reports `resume_refused_by_file_system_id`: the File System that kept the last resume from running.
-- Requires `github.com/phron-net/api` vX.Y.Z.
+- Requires `github.com/phron-net/api` v0.166.0.
 
 ## 0.50.0
 
