@@ -127,7 +127,7 @@ func setRepository(v *phronv1.SandboxTemplateVersion, r *phronv1.SandboxTemplate
 		devcontainer = ".devcontainer/devcontainer.json"
 	}
 	v.Image = "registry.example/built:1"
-	v.Repository = &phronv1.SandboxTemplateRepositorySource{Url: r.GetUrl(), Ref: r.GetRef(), DevcontainerPath: devcontainer}
+	v.Repository = &phronv1.SandboxTemplateRepositorySource{Url: r.GetUrl(), Ref: r.GetRef(), DevcontainerPath: devcontainer, Secret: r.GetSecret()}
 }
 
 // advanceVersion moves a version one step on, as the platform does between two reads.

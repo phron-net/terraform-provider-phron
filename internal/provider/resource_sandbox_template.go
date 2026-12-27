@@ -76,12 +76,14 @@ type templateRepositoryModel struct {
 	URL              types.String `tfsdk:"url"`
 	Ref              types.String `tfsdk:"ref"`
 	DevcontainerPath types.String `tfsdk:"devcontainer_path"`
+	Secret           types.String `tfsdk:"secret"`
 }
 
 var templateRepositoryTypes = map[string]attr.Type{
 	"url":               types.StringType,
 	"ref":               types.StringType,
 	"devcontainer_path": types.StringType,
+	"secret":            types.StringType,
 }
 
 func (r *sandboxTemplateResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -178,13 +180,13 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 			},
 			"repository": schema.SingleNestedAttribute{
 				Optional: true,
-				Description: "A public Git repository whose devcontainer.json is built into the image, for a template of class `computer`. " +
+				Description: "A Git repository whose devcontainer.json is built into the image, for a template of class `computer`. The repository's files are part of the image. " +
 					"Set one of `image`, `dockerfile` and `repository`. Changing it publishes a new version in place. " +
 					"A new commit on a branch changes nothing here: name a commit in `ref` to publish it.",
 				Attributes: map[string]schema.Attribute{
 					"url": schema.StringAttribute{
 						Required:    true,
-						Description: "The `https://` clone URL of a public repository, with no user, password, query or fragment.",
+						Description: "The `https://` clone URL of a repository on a public host, with no user, password, query or fragment.",
 					},
 					"ref": schema.StringAttribute{
 						Optional:    true,
@@ -193,6 +195,11 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 					"devcontainer_path": schema.StringAttribute{
 						Optional:    true,
 						Description: "The devcontainer.json to build, relative to the repository's root. Left out, `.devcontainer/devcontainer.json`, else `.devcontainer.json`.",
+					},
+					"secret": schema.StringAttribute{
+						Optional: true,
+						Description: "For a private repository: the name of a Workspace Secret whose header gives read access to it, " +
+							"with the repository's host among its domains. Left out for a public repository.",
 					},
 				},
 			},
@@ -293,6 +300,7 @@ func repositorySource(ctx context.Context, m *sandboxTemplateModel, diags *diag.
 		Url:              r.URL.ValueString(),
 		Ref:              r.Ref.ValueString(),
 		DevcontainerPath: r.DevcontainerPath.ValueString(),
+		Secret:           r.Secret.ValueString(),
 	}
 }
 
@@ -313,6 +321,7 @@ func readRepository(source *phronv1.SandboxTemplateRepositorySource) types.Objec
 		"url":               types.StringValue(source.GetUrl()),
 		"ref":               optional(source.GetRef()),
 		"devcontainer_path": optional(devcontainer),
+		"secret":            optional(source.GetSecret()),
 	})
 }
 

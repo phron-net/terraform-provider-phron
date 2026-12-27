@@ -132,7 +132,7 @@ func TestPlanApplySandboxTemplateFailedVersion(t *testing.T) {
 func TestPlanApplySandboxTemplateFromRepository(t *testing.T) {
 	fake := newFakeSandboxService()
 	config := func(ref, replace string) string {
-		source := fmt.Sprintf("  class = \"computer\"\n  repository = { url = \"https://git.example/a\", ref = %q }", ref)
+		source := fmt.Sprintf("  class = \"computer\"\n  repository = { url = \"https://git.example/a\", ref = %q, secret = \"GITHUB\" }", ref)
 		return templateConfig(source, replace)
 	}
 	unitTest(t, testAPI{Sandbox: fake},

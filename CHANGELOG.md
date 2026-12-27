@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54.0
+
+- `phron_sandbox_template`: `repository.secret` names the Workspace Secret that reads a private repository.
+
 ## 0.53.0
 
 - `phron_sandbox_template` takes `repository` (`url`, `ref`, `devcontainer_path`): a version built from the devcontainer.json of a public Git repository, for class `computer`. A change to it publishes a new version in place.

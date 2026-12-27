@@ -47,7 +47,7 @@ resource "phron_sandbox_template" "agent" {
 - `registry_password` (String, Sensitive) The password that pulls a private `image`. Write-only at the API: it is kept in the state and never read back.
 - `registry_username` (String) The user that pulls a private `image`. Set with `registry_password`. Not read back from the API: a change to it alone publishes nothing.
 - `replace_oldest_unused` (Boolean) What publishing does when the template already keeps 20 versions. Left out or false, the publish is refused. True, the oldest version that nothing uses is removed first, and its stored image is no longer billed. A version is in use while a Sandbox made from it exists or a template saved from such a Sandbox holds it, and the newest published version is never removed. A change to it alone publishes nothing.
-- `repository` (Attributes) A public Git repository whose devcontainer.json is built into the image, for a template of class `computer`. Set one of `image`, `dockerfile` and `repository`. Changing it publishes a new version in place. A new commit on a branch changes nothing here: name a commit in `ref` to publish it. (see [below for nested schema](#nestedatt--repository))
+- `repository` (Attributes) A Git repository whose devcontainer.json is built into the image, for a template of class `computer`. The repository's files are part of the image. Set one of `image`, `dockerfile` and `repository`. Changing it publishes a new version in place. A new commit on a branch changes nothing here: name a commit in `ref` to publish it. (see [below for nested schema](#nestedatt--repository))
 - `workspace_id` (String) The Workspace that owns the template. Left out, it is the Organization's default Workspace. Changing it replaces the template.
 
 ### Read-Only
@@ -73,12 +73,13 @@ Optional:
 
 Required:
 
-- `url` (String) The `https://` clone URL of a public repository, with no user, password, query or fragment.
+- `url` (String) The `https://` clone URL of a repository on a public host, with no user, password, query or fragment.
 
 Optional:
 
 - `devcontainer_path` (String) The devcontainer.json to build, relative to the repository's root. Left out, `.devcontainer/devcontainer.json`, else `.devcontainer.json`.
 - `ref` (String) A branch, a tag or a full commit hash. Left out, the repository's default branch.
+- `secret` (String) For a private repository: the name of a Workspace Secret whose header gives read access to it, with the repository's host among its domains. Left out for a public repository.
 
 ## Import
 
