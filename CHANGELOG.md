@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.55.0
+
+- A `code` Sandbox or template with 16 vCPUs can have a disk of up to 640 GiB: 40 GiB for each vCPU at every size.
+
 ## 0.54.0
 
 - `phron_sandbox_template`: `repository.secret` names the Workspace Secret that reads a private repository.

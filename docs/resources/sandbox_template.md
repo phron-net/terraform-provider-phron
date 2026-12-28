@@ -38,7 +38,7 @@ resource "phron_sandbox_template" "agent" {
 ### Optional
 
 - `class` (String) `code` (a user-space kernel, the default) or `computer` (a virtual machine with its own kernel). A `repository` needs `computer`. Changing it replaces the template.
-- `disk_gib` (Number) Disk in GiB of the Sandboxes that start from the template, 4 to 40 for each vCPU, at most 320; 4 when left out. Changing it replaces the template.
+- `disk_gib` (Number) Disk in GiB of the Sandboxes that start from the template, 4 to 40 for each vCPU; 4 when left out. Changing it replaces the template.
 - `dockerfile` (String) The Dockerfile the image is built from, at most 64 KiB, with no build context: `COPY` and `ADD` of your files fail the build. Set one of `image`, `dockerfile` and `repository`. Changing it publishes a new version in place. Use `file("Dockerfile")` to read it from a file.
 - `egress_default` (String) `allow` (the default) or `deny`: what an outgoing connection of a Sandbox that starts from the template does when no rule of the Sandbox's own policy matches it. Changing it replaces the template.
 - `file_systems` (Attributes Set) File Systems a Sandbox that starts from the template has, unless the Sandbox says otherwise, at most 4. Each is a File System of the template's Workspace. Changing it replaces the template. (see [below for nested schema](#nestedatt--file_systems))
