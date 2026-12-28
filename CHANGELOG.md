@@ -4,6 +4,7 @@
 
 - `phron_sandbox_template`: `repository.secret` names the Workspace Secret that reads a private repository.
 - `phron_sandbox`: the `stable_name` text says that a deleted Sandbox's name can be taken again by a Sandbox of the same Workspace.
+- Requires `github.com/phron-net/api` v0.175.0.
 
 ## 0.53.0
 
