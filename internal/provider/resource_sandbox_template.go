@@ -141,8 +141,8 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 			"disk_gib": schema.Int64Attribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "Disk in GiB of the Sandboxes that start from the template, 4 to 40 for each vCPU; 4 when left out. Changing it replaces the template.",
-				Validators:    []validator.Int64{int64validator.AtLeast(4)},
+				Description:   "Disk in GiB of the Sandboxes that start from the template, 2 to 40 for each vCPU; 4 when left out. Changing it replaces the template.",
+				Validators:    []validator.Int64{int64validator.AtLeast(2)},
 				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown(), int64planmodifier.RequiresReplace()},
 			},
 			"idle_timeout_seconds": schema.Int64Attribute{
@@ -163,8 +163,8 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 			},
 			"file_systems": schema.SetNestedAttribute{
 				Optional: true,
-				Description: "File Systems a Sandbox that starts from the template has, unless the Sandbox says otherwise, at most 4. " +
-					"Each is a File System of the template's Workspace. Changing it replaces the template.",
+				Description: "Shared File Systems a Sandbox that starts from the template has, unless the Sandbox says otherwise, at most 4. " +
+					"Each is a Shared File System of the template's Workspace. Changing it replaces the template.",
 				Validators:    []validator.Set{setvalidator.SizeAtMost(maxFileSystems)},
 				NestedObject:  schema.NestedAttributeObject{Attributes: fileSystemAttributes()},
 				PlanModifiers: []planmodifier.Set{replaceWhenOtherFileSystems()},

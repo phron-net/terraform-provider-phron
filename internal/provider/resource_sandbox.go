@@ -88,9 +88,9 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		Description: "A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, " +
 			"pauses with its memory and processes kept, and is billed by the second while it runs. " +
 			"Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. " +
-			"A Sandbox can use your File Systems (`file_systems`) and reach the Servers on your Private Networks (`private_network_ids`). " +
+			"A Sandbox can use your Shared File Systems (`file_systems`) and reach the Servers on your Private Networks (`private_network_ids`). " +
 			"A Sandbox is fixed at creation in its template, template version, Location, Workspace, size (vCPUs, memory and disk) and tier (`cpu`): changing any of them replaces the Sandbox with a new one. " +
-			"A new `code` Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 40 GiB for each vCPU; the whole disk is billed while it runs. " +
+			"A new `code` Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 2 to 40 GiB for each vCPU; the whole disk is billed while it runs. " +
 			"Its timeouts, egress policy, stable name auth and Private Networks change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -145,7 +145,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Optional:      true,
 				Computed:      true,
 				Description:   "Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk, or the most the vCPUs allow when that is less. A `computer` Sandbox has the disk its size includes, or a larger one set here (up to 33 GiB for each vCPU, at most 160 GiB); only the GiB above the included disk are billed. Changing it replaces the Sandbox.",
-				Validators:    []validator.Int64{int64validator.AtLeast(4), int64validator.AlsoRequires(path.MatchRoot("vcpus"), path.MatchRoot("memory_gib"))},
+				Validators:    []validator.Int64{int64validator.AtLeast(2), int64validator.AlsoRequires(path.MatchRoot("vcpus"), path.MatchRoot("memory_gib"))},
 				PlanModifiers: replaceKeepInt,
 			},
 			"cpu": schema.StringAttribute{
@@ -179,7 +179,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 			"file_systems": schema.SetNestedAttribute{
 				Optional: true,
-				Description: "File Systems the Sandbox sees as folders, at most 4; every Sandbox and Server that uses one sees the same files. " +
+				Description: "Shared File Systems the Sandbox sees as folders, at most 4; every Sandbox and Server that uses one sees the same files. " +
 					"Left out, the Sandbox has its template's, and what another client changes is not a difference to apply; `[]` is none. " +
 					"Changed in place: a running Sandbox is paused, changed and resumed, which keeps its own files and starts its programs again. " +
 					"Removing the argument leaves what is attached.",
@@ -216,7 +216,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 			"resume_refused_by_file_system_id": schema.StringAttribute{
 				Computed:    true,
-				Description: "The attached File System that kept the last resume from running, while `state_reason` is `resume_failed` for that cause.",
+				Description: "The attached Shared File System that kept the last resume from running, while `state_reason` is `resume_failed` for that cause.",
 			},
 			"created_at": schema.StringAttribute{
 				Computed:      true,
@@ -490,7 +490,7 @@ func (r *sandboxResource) Update(ctx context.Context, req resource.UpdateRequest
 			return
 		}
 		if err := r.setFileSystems(ctx, prior.ID.ValueString(), wanted); err != nil {
-			addErr(&resp.Diagnostics, "Changing the Sandbox's File Systems failed", err)
+			addErr(&resp.Diagnostics, "Changing the Sandbox's Shared File Systems failed", err)
 			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
 			return
 		}

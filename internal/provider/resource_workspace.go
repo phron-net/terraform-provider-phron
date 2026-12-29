@@ -51,7 +51,7 @@ func (r *workspaceResource) Metadata(_ context.Context, req resource.MetadataReq
 
 func (r *workspaceResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "A Workspace of the Organization: the unit that holds billable resources (Servers, Private Networks, load balancers, File Systems and Object Storage). " +
+		Description: "A Workspace of the Organization: the unit that holds billable resources (Servers, Private Networks, load balancers, Shared File Systems and Object Storage). " +
 			"Each Workspace is paid by one billing account, so put each legal entity's resources in its own Workspace. " +
 			"The default Workspace is created with the Organization and cannot be deleted; import it to manage its name and limits. " +
 			"A resource that names a Workspace (`workspace_id`) belongs to it for good. " +
@@ -90,7 +90,7 @@ func (r *workspaceResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				Optional:    true,
 				Computed:    true,
 				Default:     booldefault.StaticBool(false),
-				Description: "Whether the Workspace is suspended. True suspends it: its Servers answer nothing on the network (their disks and addresses are kept), and it takes no new Server, load balancer, File System, Private Network or Object Storage bucket. Deleting a Server, changing its firewall, and starting, stopping or rebooting it still work. False resumes it. Changed in place.",
+				Description: "Whether the Workspace is suspended. True suspends it: its Servers answer nothing on the network (their disks and addresses are kept), and it takes no new Server, load balancer, Shared File System, Private Network or Object Storage bucket. Deleting a Server, changing its firewall, and starting, stopping or rebooting it still work. False resumes it. Changed in place.",
 			},
 			"slug": schema.StringAttribute{
 				Computed:      true,

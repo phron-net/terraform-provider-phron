@@ -3,18 +3,18 @@
 page_title: "phron_file_system_mount Resource - phron"
 subcategory: ""
 description: |-
-  A Mount: a Phron File System (phron_file_system) attached to one Server at a path. The Server mounts the File System at its next start, and Phron installs and keeps running the client that does it. The Server must be in the File System's Workspace and Location, and it must be stopped to attach and to detach: this provider does not stop a Server for you, so stop it first (in the console, or with the API's StopServer), or the apply is refused. Attaching the Server also attaches it to the File System's Private Network, which counts against the Server's limit of networks. Destroying the Mount takes the Server off that network again, so the File System can then be destroyed.
+  A Mount: a Phron Shared File System (phron_file_system) attached to one Server at a path. The Server mounts the Shared File System at its next start, and Phron installs and keeps running the client that does it. The Server must be in the Shared File System's Workspace and Location, and it must be stopped to attach and to detach: this provider does not stop a Server for you, so stop it first (in the console, or with the API's StopServer), or the apply is refused. Attaching the Server also attaches it to the Shared File System's Private Network, which counts against the Server's limit of networks. Destroying the Mount takes the Server off that network again, so the Shared File System can then be destroyed.
 ---
 
 # phron_file_system_mount (Resource)
 
-A Mount: a Phron File System (`phron_file_system`) attached to one Server at a path. The Server mounts the File System at its next start, and Phron installs and keeps running the client that does it. The Server must be in the File System's Workspace and Location, and it must be **stopped** to attach and to detach: this provider does not stop a Server for you, so stop it first (in the console, or with the API's `StopServer`), or the apply is refused. Attaching the Server also attaches it to the File System's Private Network, which counts against the Server's limit of networks. Destroying the Mount takes the Server off that network again, so the File System can then be destroyed.
+A Mount: a Phron Shared File System (`phron_file_system`) attached to one Server at a path. The Server mounts the Shared File System at its next start, and Phron installs and keeps running the client that does it. The Server must be in the Shared File System's Workspace and Location, and it must be **stopped** to attach and to detach: this provider does not stop a Server for you, so stop it first (in the console, or with the API's `StopServer`), or the apply is refused. Attaching the Server also attaches it to the Shared File System's Private Network, which counts against the Server's limit of networks. Destroying the Mount takes the Server off that network again, so the Shared File System can then be destroyed.
 
 ## Example Usage
 
 ```terraform
-# Mount a File System on a Server. The Server must be in the File System's Location and must be stopped to attach and to
-# detach: this provider does not stop it for you. The path defaults to /mnt/<the File System's name>.
+# Mount a Shared File System on a Server. The Server must be in the Shared File System's Location and must be stopped to attach and to
+# detach: this provider does not stop it for you. The path defaults to /mnt/<the Shared File System's name>.
 resource "phron_file_system_mount" "web" {
   file_system_id = phron_file_system.shared.id
   server_id      = phron_server.web.id
@@ -27,18 +27,18 @@ resource "phron_file_system_mount" "web" {
 
 ### Required
 
-- `file_system_id` (String) The File System (`phron_file_system.id`) to mount. Changing it replaces the Mount.
+- `file_system_id` (String) The Shared File System (`phron_file_system.id`) to mount. Changing it replaces the Mount.
 - `server_id` (String) The Server (`phron_server.id`) to mount it on. It must be stopped while the Mount is attached or detached. Changing it replaces the Mount.
 
 ### Optional
 
-- `path` (String) The absolute path in the Server where the File System appears, such as `/srv/shared`. Leave it out for `/mnt/<the File System's name>`. Changing it replaces the Mount.
+- `path` (String) The absolute path in the Server where the Shared File System appears, such as `/srv/shared`. Leave it out for `/mnt/<the Shared File System's name>`. Changing it replaces the Mount.
 
 ### Read-Only
 
 - `created_at` (String) When the Mount was made (RFC 3339, UTC).
 - `id` (String) The Mount id.
-- `state` (String) "attached": the Server mounts the File System at its next start. Once it is being detached the Mount is no longer in the state.
+- `state` (String) "attached": the Server mounts the Shared File System at its next start. Once it is being detached the Mount is no longer in the state.
 
 ## Import
 

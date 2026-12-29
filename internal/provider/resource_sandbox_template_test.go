@@ -75,6 +75,11 @@ func TestPlanApplySandboxTemplate(t *testing.T) {
 			ConfigPlanChecks: expectReplace(templateAddr),
 			Check:            resource.TestCheckResourceAttr(templateAddr, "disk_gib", "30"),
 		},
+		resource.TestStep{
+			Config:           strings.Replace(templateConfig(imageSourceConfig("ghcr.io/example/agent:1.5"), "  disk_gib = 2"), "vcpus      = 2", "vcpus      = 8", 1),
+			ConfigPlanChecks: expectReplace(templateAddr),
+			Check:            resource.TestCheckResourceAttr(templateAddr, "disk_gib", "2"),
+		},
 	)
 	if n := fake.liveTemplates(); n != 0 {
 		t.Fatalf("%d templates are left after the destroy", n)

@@ -303,6 +303,6 @@ func TestPlanApplyFileSystem(t *testing.T) {
 		},
 	)
 	if fake.count() != 0 {
-		t.Fatalf("the File System outlived the destroy")
+		t.Fatalf("the Shared File System outlived the destroy")
 	}
 }

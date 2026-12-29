@@ -172,8 +172,8 @@ func TestPlanApplySandboxPrivateNetworksRefused(t *testing.T) {
 		"another Location": {[]string{fake.addNetwork("far", "loc-2", "10.2.0.0/24", "")}, "is in loc-2, and the Sandbox is in loc-1"},
 		"not ready": {[]string{fake.addNetwork("new", "loc-1", "10.3.0.0/24",
 			"Private Network new is not ready. It can be attached once it is.")}, "is not ready"},
-		"a File System's": {[]string{fake.addNetwork("fs", "loc-1", "10.4.0.0/24",
-			"Private Network fs belongs to a File System. Attach the File System instead.")}, "belongs to a File System"},
+		"a Shared File System's": {[]string{fake.addNetwork("fs", "loc-1", "10.4.0.0/24",
+			"Private Network fs belongs to a Shared File System. Attach the Shared File System instead.")}, "belongs to a Shared File System"},
 		"overlapping": {[]string{fine, fake.addNetwork("twin", "loc-1", "10.0.0.0/24", "")}, "overlap, so a Sandbox cannot be on both"},
 	}
 	for name, c := range cases {

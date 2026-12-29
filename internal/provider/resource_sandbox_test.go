@@ -112,6 +112,16 @@ func TestPlanApplySandboxSize(t *testing.T) {
 			Check:            resource.TestCheckResourceAttr(sandboxAddr, "disk_gib", "40"),
 		},
 		resource.TestStep{
+			Config:           sandboxConfig("  vcpus      = 2\n  memory_gib = 8\n  disk_gib   = 2"),
+			ConfigPlanChecks: expectReplace(sandboxAddr),
+			Check:            resource.TestCheckResourceAttr(sandboxAddr, "disk_gib", "2"),
+		},
+		resource.TestStep{
+			Config:      sandboxConfig("  vcpus      = 2\n  memory_gib = 8\n  disk_gib   = 1"),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`at least 2`),
+		},
+		resource.TestStep{
 			Config:      sandboxConfig("  disk_gib = 40"),
 			PlanOnly:    true,
 			ExpectError: regexp.MustCompile(`(?s)disk_gib.*vcpus|vcpus.*disk_gib`),
@@ -258,7 +268,7 @@ func TestPlanApplySandboxFileSystems(t *testing.T) {
 	var firstID string
 	sameSandbox := resource.TestCheckResourceAttrWith(sandboxAddr, "id", func(v string) error {
 		if v != firstID {
-			return fmt.Errorf("a change of the File Systems made a new Sandbox: %s, was %s", v, firstID)
+			return fmt.Errorf("a change of the Shared File Systems made a new Sandbox: %s, was %s", v, firstID)
 		}
 		return nil
 	})

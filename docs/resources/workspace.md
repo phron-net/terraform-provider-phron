@@ -3,12 +3,12 @@
 page_title: "phron_workspace Resource - phron"
 subcategory: ""
 description: |-
-  A Workspace of the Organization: the unit that holds billable resources (Servers, Private Networks, load balancers, File Systems and Object Storage). Each Workspace is paid by one billing account, so put each legal entity's resources in its own Workspace. The default Workspace is created with the Organization and cannot be deleted; import it to manage its name and limits. A resource that names a Workspace (workspace_id) belongs to it for good. Destroying a Workspace needs it empty: Terraform destroys the resources that refer to it first.
+  A Workspace of the Organization: the unit that holds billable resources (Servers, Private Networks, load balancers, Shared File Systems and Object Storage). Each Workspace is paid by one billing account, so put each legal entity's resources in its own Workspace. The default Workspace is created with the Organization and cannot be deleted; import it to manage its name and limits. A resource that names a Workspace (workspace_id) belongs to it for good. Destroying a Workspace needs it empty: Terraform destroys the resources that refer to it first.
 ---
 
 # phron_workspace (Resource)
 
-A Workspace of the Organization: the unit that holds billable resources (Servers, Private Networks, load balancers, File Systems and Object Storage). Each Workspace is paid by one billing account, so put each legal entity's resources in its own Workspace. The default Workspace is created with the Organization and cannot be deleted; import it to manage its name and limits. A resource that names a Workspace (`workspace_id`) belongs to it for good. Destroying a Workspace needs it empty: Terraform destroys the resources that refer to it first.
+A Workspace of the Organization: the unit that holds billable resources (Servers, Private Networks, load balancers, Shared File Systems and Object Storage). Each Workspace is paid by one billing account, so put each legal entity's resources in its own Workspace. The default Workspace is created with the Organization and cannot be deleted; import it to manage its name and limits. A resource that names a Workspace (`workspace_id`) belongs to it for good. Destroying a Workspace needs it empty: Terraform destroys the resources that refer to it first.
 
 ## Example Usage
 
@@ -36,7 +36,7 @@ resource "phron_workspace" "entity_a" {
 - `external_ref` (String) Your own reference for the Workspace, for example the id of your customer in your billing system: 1 to 128 characters, not necessarily unique. Changed in place; remove it from the configuration to clear it. `data.phron_workspace` finds the Workspace by it.
 - `max_servers` (Number) The most Servers the Workspace may hold, a Server counted while it is not deleted. 0, the default, is no limit. Lowering it below what the Workspace holds only refuses new Servers.
 - `max_vcpus` (Number) The most vCPUs the Workspace's Servers may hold together, a resize counted at its new size. 0, the default, is no limit.
-- `suspended` (Boolean) Whether the Workspace is suspended. True suspends it: its Servers answer nothing on the network (their disks and addresses are kept), and it takes no new Server, load balancer, File System, Private Network or Object Storage bucket. Deleting a Server, changing its firewall, and starting, stopping or rebooting it still work. False resumes it. Changed in place.
+- `suspended` (Boolean) Whether the Workspace is suspended. True suspends it: its Servers answer nothing on the network (their disks and addresses are kept), and it takes no new Server, load balancer, Shared File System, Private Network or Object Storage bucket. Deleting a Server, changing its firewall, and starting, stopping or rebooting it still work. False resumes it. Changed in place.
 
 ### Read-Only
 

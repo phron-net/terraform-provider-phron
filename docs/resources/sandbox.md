@@ -3,12 +3,12 @@
 page_title: "phron_sandbox Resource - phron"
 subcategory: ""
 description: |-
-  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (file_systems) and reach the Servers on your Private Networks (private_network_ids). A Sandbox is fixed at creation in its template, template version, Location, Workspace, size (vCPUs, memory and disk) and tier (cpu): changing any of them replaces the Sandbox with a new one. A new code Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 40 GiB for each vCPU; the whole disk is billed while it runs. Its timeouts, egress policy, stable name auth and Private Networks change in place. The state attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
+  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your Shared File Systems (file_systems) and reach the Servers on your Private Networks (private_network_ids). A Sandbox is fixed at creation in its template, template version, Location, Workspace, size (vCPUs, memory and disk) and tier (cpu): changing any of them replaces the Sandbox with a new one. A new code Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 2 to 40 GiB for each vCPU; the whole disk is billed while it runs. Its timeouts, egress policy, stable name auth and Private Networks change in place. The state attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
 ---
 
 # phron_sandbox (Resource)
 
-A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (`file_systems`) and reach the Servers on your Private Networks (`private_network_ids`). A Sandbox is fixed at creation in its template, template version, Location, Workspace, size (vCPUs, memory and disk) and tier (`cpu`): changing any of them replaces the Sandbox with a new one. A new `code` Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 40 GiB for each vCPU; the whole disk is billed while it runs. Its timeouts, egress policy, stable name auth and Private Networks change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
+A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your Shared File Systems (`file_systems`) and reach the Servers on your Private Networks (`private_network_ids`). A Sandbox is fixed at creation in its template, template version, Location, Workspace, size (vCPUs, memory and disk) and tier (`cpu`): changing any of them replaces the Sandbox with a new one. A new `code` Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 2 to 40 GiB for each vCPU; the whole disk is billed while it runs. Its timeouts, egress policy, stable name auth and Private Networks change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
 
 ## Example Usage
 
@@ -31,7 +31,7 @@ resource "phron_sandbox" "agent" {
   # With a computer template, in Germany: faster processors, at their own price.
   # cpu = "performance"
 
-  # A File System of the same Workspace and Location; every Sandbox that names it sees the same files.
+  # A Shared File System of the same Workspace and Location; every Sandbox that names it sees the same files.
   # file_systems = [{ file_system_id = phron_file_system.shared.id, path = "/shared" }]
 
   # A Private Network of the same Workspace and Location: the Sandbox reaches the Servers on it by their private
@@ -56,7 +56,7 @@ resource "phron_sandbox" "agent" {
 - `disk_gib` (Number) Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk, or the most the vCPUs allow when that is less. A `computer` Sandbox has the disk its size includes, or a larger one set here (up to 33 GiB for each vCPU, at most 160 GiB); only the GiB above the included disk are billed. Changing it replaces the Sandbox.
 - `egress_default` (String) What the Sandbox's outgoing connections do when no rule of `egress_rules` matches: `allow` or `deny`. Left out, the Sandbox keeps its template's egress policy. Changed in place; removing it replaces the Sandbox. Private address ranges, Phron's own networks and mail ports 25 and 465 are closed whatever the policy says. The one exception is the address ranges of the Private Networks in `private_network_ids`: there the rules that name addresses or no destination apply and a `domain` rule does not; ports 25 and 465 stay closed there too.
 - `egress_rules` (Attributes List) Egress rules: the most specific rule that matches a connection decides it, and between equally specific ones a `deny` wins; their order means nothing. At most 100. Needs `egress_default`. Changed in place. (see [below for nested schema](#nestedatt--egress_rules))
-- `file_systems` (Attributes Set) File Systems the Sandbox sees as folders, at most 4; every Sandbox and Server that uses one sees the same files. Left out, the Sandbox has its template's, and what another client changes is not a difference to apply; `[]` is none. Changed in place: a running Sandbox is paused, changed and resumed, which keeps its own files and starts its programs again. Removing the argument leaves what is attached. (see [below for nested schema](#nestedatt--file_systems))
+- `file_systems` (Attributes Set) Shared File Systems the Sandbox sees as folders, at most 4; every Sandbox and Server that uses one sees the same files. Left out, the Sandbox has its template's, and what another client changes is not a difference to apply; `[]` is none. Changed in place: a running Sandbox is paused, changed and resumed, which keeps its own files and starts its programs again. Removing the argument leaves what is attached. (see [below for nested schema](#nestedatt--file_systems))
 - `idle_timeout_seconds` (Number) Seconds without activity after which the Sandbox is paused. Left out, it is the template's default. Changed in place.
 - `max_lifetime_seconds` (Number) The longest lifetime in seconds, 60 to 31536000, counted from creation; the Sandbox is deleted when it ends. Left out, there is none. Changed in place; removing it from the configuration removes the lifetime.
 - `memory_gib` (Number) Memory in GiB. Set together with `vcpus`, or both left out for the template's size. Changing it replaces the Sandbox.
@@ -73,7 +73,7 @@ resource "phron_sandbox" "agent" {
 - `created_at` (String) When the Sandbox was created, RFC 3339.
 - `id` (String) The Sandbox id.
 - `private_network_gateway_addresses` (Map of Set of String) For each attached Private Network, by its id, the addresses the Sandbox's connections reach a Server from: two IPv4 addresses, and two IPv6 ones too when the network has an IPv6 range. A firewall inside a Server must allow all of them. They are the same for every Sandbox on the network and stay for as long as the network exists.
-- `resume_refused_by_file_system_id` (String) The attached File System that kept the last resume from running, while `state_reason` is `resume_failed` for that cause.
+- `resume_refused_by_file_system_id` (String) The attached Shared File System that kept the last resume from running, while `state_reason` is `resume_failed` for that cause.
 - `stable_name_token` (String, Sensitive) The token of a `bearer_token` stable name. Null with `api_key`, and after an import.
 - `stable_name_url` (String) The stable name's address.
 - `state` (String) `creating`, `running`, `paused`, `quarantined`, `deleting` or `deleted`, as the API reports it when the Sandbox is read. A Sandbox pauses when it is idle, so this changes outside Terraform.
@@ -99,7 +99,7 @@ Optional:
 
 Required:
 
-- `file_system_id` (String) The `phron_file_system`, in the same Workspace and Location as the Sandbox. Each File System once.
+- `file_system_id` (String) The `phron_file_system`, in the same Workspace and Location as the Sandbox. Each Shared File System once.
 - `path` (String) The folder the Sandbox sees it in, such as `/data`: an absolute path of at most 255 bytes, not under `/proc`, `/sys` or `/dev`, and not the same as, or inside, another entry's.
 
 Optional:

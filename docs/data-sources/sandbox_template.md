@@ -35,7 +35,7 @@ output "agent_published_version" {
 - `class` (String) `code` or `computer`.
 - `disk_gib` (Number) Disk in GiB of the Sandboxes that start from it.
 - `egress_default` (String) `allow` or `deny`: the default egress action of those Sandboxes.
-- `file_systems` (Attributes Set) The File Systems those Sandboxes have, unless a Sandbox says otherwise. (see [below for nested schema](#nestedatt--file_systems))
+- `file_systems` (Attributes Set) The Shared File Systems those Sandboxes have, unless a Sandbox says otherwise. (see [below for nested schema](#nestedatt--file_systems))
 - `idle_timeout_seconds` (Number) Seconds without activity before those Sandboxes are paused.
 - `memory_gib` (Number) Memory in GiB of the Sandboxes that start from it.
 - `name` (String) The template's name.
@@ -51,5 +51,5 @@ output "agent_published_version" {
 Read-Only:
 
 - `access` (String) `read_write` or `read_only`.
-- `file_system_id` (String) The File System.
+- `file_system_id` (String) The Shared File System.
 - `path` (String) The folder a Sandbox sees it in.

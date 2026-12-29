@@ -45,7 +45,7 @@ func fileSystemAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
 		"file_system_id": schema.StringAttribute{
 			Required:    true,
-			Description: "The `phron_file_system`, in the same Workspace and Location as the Sandbox. Each File System once.",
+			Description: "The `phron_file_system`, in the same Workspace and Location as the Sandbox. Each Shared File System once.",
 		},
 		"path": schema.StringAttribute{
 			Required: true,
@@ -66,7 +66,7 @@ func fileSystemAttributes() map[string]schema.Attribute {
 
 func fileSystemDataAttributes() map[string]dsschema.Attribute {
 	return map[string]dsschema.Attribute{
-		"file_system_id": dsschema.StringAttribute{Computed: true, Description: "The File System."},
+		"file_system_id": dsschema.StringAttribute{Computed: true, Description: "The Shared File System."},
 		"path":           dsschema.StringAttribute{Computed: true, Description: "The folder a Sandbox sees it in."},
 		"access":         dsschema.StringAttribute{Computed: true, Description: "`read_write` or `read_only`."},
 	}
@@ -146,7 +146,7 @@ func sameFileSystems(a, b []*phronv1.SandboxFileSystem) bool {
 // replaceWhenOtherFileSystems replaces a template when its list attaches something else. `access` written out or left
 // out as `read_write` is the same list, so an imported template is not replaced for it.
 func replaceWhenOtherFileSystems() planmodifier.Set {
-	const why = "Changing the File Systems replaces the template."
+	const why = "Changing the Shared File Systems replaces the template."
 	return setplanmodifier.RequiresReplaceIf(func(ctx context.Context, req planmodifier.SetRequest, resp *setplanmodifier.RequiresReplaceIfFuncResponse) {
 		before := fileSystemsProto(ctx, req.StateValue, &resp.Diagnostics)
 		after := fileSystemsProto(ctx, req.PlanValue, &resp.Diagnostics)
@@ -168,7 +168,7 @@ func (r *sandboxResource) setFileSystems(ctx context.Context, id string, wanted 
 	wasRunning := sb.GetState() == phronv1.SandboxState_SANDBOX_STATE_RUNNING
 	if wasRunning {
 		if _, err := r.clients.Sandbox.PauseSandbox(ctx, connect.NewRequest(&phronv1.PauseSandboxRequest{SandboxId: id})); err != nil {
-			return fmt.Errorf("pausing the Sandbox to change its File Systems: %w", err)
+			return fmt.Errorf("pausing the Sandbox to change its Shared File Systems: %w", err)
 		}
 		if _, err := awaitState(ctx, "the Sandbox to be paused", sandboxTimeout,
 			func(ctx context.Context) (*phronv1.Sandbox, error) { return getSandbox(ctx, r.clients, id) },
@@ -207,7 +207,7 @@ func (r *sandboxResource) resume(ctx context.Context, id string) error {
 			}
 			why := enumWord("SANDBOX_STATE_REASON_", sb.GetStateReason().String())
 			if id := sb.GetResumeRefusedByFileSystemId(); id != "" {
-				why += ", File System " + id
+				why += ", Shared File System " + id
 			}
 			return false, fmt.Errorf("the Sandbox did not resume: it is %s (state reason: %s)",
 				enumWord("SANDBOX_STATE_", sb.GetState().String()), why)

@@ -55,7 +55,7 @@ func (d *sandboxTemplateDataSource) Schema(_ context.Context, _ datasource.Schem
 			"published_version":    schema.Int64Attribute{Computed: true, Description: "The number of the newest published version; 0 while none is published."},
 			"file_systems": schema.SetNestedAttribute{
 				Computed:     true,
-				Description:  "The File Systems those Sandboxes have, unless a Sandbox says otherwise.",
+				Description:  "The Shared File Systems those Sandboxes have, unless a Sandbox says otherwise.",
 				NestedObject: schema.NestedAttributeObject{Attributes: fileSystemDataAttributes()},
 			},
 			"private_network_ids": schema.SetAttribute{

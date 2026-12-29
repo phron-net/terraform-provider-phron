@@ -16,7 +16,7 @@ resource "phron_sandbox" "agent" {
   # With a computer template, in Germany: faster processors, at their own price.
   # cpu = "performance"
 
-  # A File System of the same Workspace and Location; every Sandbox that names it sees the same files.
+  # A Shared File System of the same Workspace and Location; every Sandbox that names it sees the same files.
   # file_systems = [{ file_system_id = phron_file_system.shared.id, path = "/shared" }]
 
   # A Private Network of the same Workspace and Location: the Sandbox reaches the Servers on it by their private

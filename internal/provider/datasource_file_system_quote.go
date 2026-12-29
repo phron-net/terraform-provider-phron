@@ -43,33 +43,33 @@ func (d *fileSystemQuoteDataSource) Metadata(_ context.Context, req datasource.M
 
 func (d *fileSystemQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "The price of a File System's cache at a size, in the currency of the Workspace's paying Wallet, and whether a File System of that size can be created (or resized to) now. " +
+		Description: "The price of a Shared File System's cache at a size, in the currency of the Workspace's paying Wallet, and whether a Shared File System of that size can be created (or resized to) now. " +
 			"Pass `hourly_price` as `accepted_hourly_price` of `phron_file_system`: the plan then shows the price, and the create or the resize is refused when the price has changed by the time it runs. " +
-			"Give `location` for a new File System, or `file_system_id` for a resize of an existing one.",
+			"Give `location` for a new Shared File System, or `file_system_id` for a resize of an existing one.",
 		Attributes: map[string]schema.Attribute{
-			"workspace_id": schema.StringAttribute{Optional: true, Description: "The Workspace the File System belongs to; the price is in the currency of the Wallet that pays for it. Leave it out for the Organization's default Workspace."},
-			"location":     schema.StringAttribute{Optional: true, Description: "The Location id of a new File System (`fsn1` or `hel1`). Required unless file_system_id is set."},
+			"workspace_id": schema.StringAttribute{Optional: true, Description: "The Workspace the Shared File System belongs to; the price is in the currency of the Wallet that pays for it. Leave it out for the Organization's default Workspace."},
+			"location":     schema.StringAttribute{Optional: true, Description: "The Location id of a new Shared File System (`fsn1` or `hel1`). Required unless file_system_id is set."},
 			"cache_size_gib": schema.Int64Attribute{Required: true,
 				Description: "The cache size asked about, in GiB: 50 to 2040 in steps of 10, or 2048."},
-			"file_system_id": schema.StringAttribute{Optional: true, Description: "A File System (`phron_file_system.id`) to price a resize of. Its Workspace and Location then apply."},
+			"file_system_id": schema.StringAttribute{Optional: true, Description: "A Shared File System (`phron_file_system.id`) to price a resize of. Its Workspace and Location then apply."},
 			"currency":       schema.StringAttribute{Computed: true, Description: "The ISO 4217 code every amount here is in."},
-			"hourly_price":   schema.StringAttribute{Computed: true, Description: "What one hour of the File System costs at this size, before operations above the monthly allowance. Pass it as `accepted_hourly_price`."},
+			"hourly_price":   schema.StringAttribute{Computed: true, Description: "What one hour of the Shared File System costs at this size, before operations above the monthly allowance. Pass it as `accepted_hourly_price`."},
 			"cache_gib_hourly_price": schema.StringAttribute{Computed: true,
 				Description: "The hourly charge of one GiB of cache, so any size can be priced."},
 			"file_system_hourly_price": schema.StringAttribute{Computed: true,
-				Description: "The hourly charge for the File System itself, on top of its cache. It may be \"0\"."},
+				Description: "The hourly charge for the Shared File System itself, on top of its cache. It may be \"0\"."},
 			"operations_price_per_million": schema.StringAttribute{Computed: true,
 				Description: "The price of one million file operations above the monthly allowance."},
 			"free_operations_per_month": schema.Int64Attribute{Computed: true,
 				Description: "The file operations included each calendar month at no charge."},
 			"available": schema.BoolAttribute{Computed: true,
-				Description: "Whether a File System of this size can be created, or resized to it, now."},
+				Description: "Whether a Shared File System of this size can be created, or resized to it, now."},
 			"unavailable_reason": schema.StringAttribute{Computed: true,
 				Description: "Why not, in words for the customer, when available is false."},
 			"in_use": schema.Int64Attribute{Computed: true,
-				Description: "How many File Systems the Workspace has (not deleted)."},
+				Description: "How many Shared File Systems the Workspace has (not deleted)."},
 			"limit": schema.Int64Attribute{Computed: true,
-				Description: "How many File Systems the Workspace may have."},
+				Description: "How many Shared File Systems the Workspace may have."},
 		},
 	}
 }
@@ -86,7 +86,7 @@ func (d *fileSystemQuoteDataSource) Read(ctx context.Context, req datasource.Rea
 	}
 	if m.Location.IsNull() && m.FileSystemID.IsNull() {
 		resp.Diagnostics.AddError("Missing location",
-			"Set location (for a new File System) or file_system_id (to price a resize of one).")
+			"Set location (for a new Shared File System) or file_system_id (to price a resize of one).")
 		return
 	}
 	res, err := d.clients.FileSystem.QuoteFileSystem(ctx, connect.NewRequest(&phronv1.QuoteFileSystemRequest{
@@ -96,7 +96,7 @@ func (d *fileSystemQuoteDataSource) Read(ctx context.Context, req datasource.Rea
 		FileSystemId: m.FileSystemID.ValueString(),
 	}))
 	if err != nil {
-		addErr(&resp.Diagnostics, "Quoting the File System failed", err)
+		addErr(&resp.Diagnostics, "Quoting the Shared File System failed", err)
 		return
 	}
 	p := res.Msg.GetPrice()

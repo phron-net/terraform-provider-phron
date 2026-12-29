@@ -85,11 +85,11 @@ func (r *fileSystemMountResource) Metadata(_ context.Context, req resource.Metad
 func (r *fileSystemMountResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "A Mount: a Phron File System (`phron_file_system`) attached to one Server at a path. The Server mounts the File System at its next start, " +
-			"and Phron installs and keeps running the client that does it. The Server must be in the File System's Workspace and Location, and it must be **stopped** " +
+		Description: "A Mount: a Phron Shared File System (`phron_file_system`) attached to one Server at a path. The Server mounts the Shared File System at its next start, " +
+			"and Phron installs and keeps running the client that does it. The Server must be in the Shared File System's Workspace and Location, and it must be **stopped** " +
 			"to attach and to detach: this provider does not stop a Server for you, so stop it first (in the console, or with the API's `StopServer`), or the apply is refused. " +
-			"Attaching the Server also attaches it to the File System's Private Network, which counts against the Server's limit of networks. " +
-			"Destroying the Mount takes the Server off that network again, so the File System can then be destroyed.",
+			"Attaching the Server also attaches it to the Shared File System's Private Network, which counts against the Server's limit of networks. " +
+			"Destroying the Mount takes the Server off that network again, so the Shared File System can then be destroyed.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -98,7 +98,7 @@ func (r *fileSystemMountResource) Schema(_ context.Context, _ resource.SchemaReq
 			},
 			"file_system_id": schema.StringAttribute{
 				Required:      true,
-				Description:   "The File System (`phron_file_system.id`) to mount. Changing it replaces the Mount.",
+				Description:   "The Shared File System (`phron_file_system.id`) to mount. Changing it replaces the Mount.",
 				PlanModifiers: replace,
 			},
 			"server_id": schema.StringAttribute{
@@ -109,13 +109,13 @@ func (r *fileSystemMountResource) Schema(_ context.Context, _ resource.SchemaReq
 			"path": schema.StringAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "The absolute path in the Server where the File System appears, such as `/srv/shared`. Leave it out for `/mnt/<the File System's name>`. Changing it replaces the Mount.",
+				Description:   "The absolute path in the Server where the Shared File System appears, such as `/srv/shared`. Leave it out for `/mnt/<the Shared File System's name>`. Changing it replaces the Mount.",
 				Validators:    []validator.String{mountPathValidator{}},
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
 			},
 			"state": schema.StringAttribute{
 				Computed:    true,
-				Description: "\"attached\": the Server mounts the File System at its next start. Once it is being detached the Mount is no longer in the state.",
+				Description: "\"attached\": the Server mounts the Shared File System at its next start. Once it is being detached the Mount is no longer in the state.",
 			},
 			"created_at": schema.StringAttribute{
 				Computed:      true,
@@ -184,7 +184,7 @@ func (r *fileSystemMountResource) Create(ctx context.Context, req resource.Creat
 		return
 	}
 	if err := r.doCreate(ctx, &m); err != nil {
-		addErr(&resp.Diagnostics, "Attaching the File System to the Server failed", err)
+		addErr(&resp.Diagnostics, "Attaching the Shared File System to the Server failed", err)
 		return
 	}
 	saveState(ctx, &resp.State, &m, &resp.Diagnostics)
@@ -237,7 +237,7 @@ func (r *fileSystemMountResource) Update(_ context.Context, _ resource.UpdateReq
 // System, is a plain destroy. The Server must be stopped (the API refuses otherwise).
 func (r *fileSystemMountResource) doDelete(ctx context.Context, m *fileSystemMountModel) error {
 	id, fsID, serverID := m.ID.ValueString(), m.FileSystemID.ValueString(), m.ServerID.ValueString()
-	err := deleteUntilGone(ctx, "the Mount to leave the File System", fileSystemMountDetachTimeout,
+	err := deleteUntilGone(ctx, "the Mount to leave the Shared File System", fileSystemMountDetachTimeout,
 		func(ctx context.Context) error {
 			_, err := r.clients.FileSystem.DetachMount(ctx, connect.NewRequest(&phronv1.DetachMountRequest{MountId: id}))
 			return err

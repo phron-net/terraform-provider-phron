@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.58.0
+
+- `disk_gib` of a `code` Sandbox or template can be 2 GiB (it was 4 or more). Left out, it is still 4.
+- File Systems are now called Shared File Systems in the descriptions and documentation. The resource, data source and argument names stay.
+- A Sandbox from a `computer` class template is called a Devbox in the descriptions.
+
 ## 0.57.0
 
 - `phron_sandbox` takes `cpu`: `performance` runs a Sandbox from a `computer` template on the Performance tier, which has faster processors and its own price, in Germany. Left out, it is `standard`, and the attribute reports the tier. Changing it replaces the Sandbox.

@@ -127,47 +127,47 @@ func (r *fileSystemResource) Metadata(_ context.Context, req resource.MetadataRe
 func (r *fileSystemResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "A Phron File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (`phron_file_system_mount`), and that Sandboxes see as folders (`file_systems` on `phron_sandbox`). " +
+		Description: "A Phron Shared File System: one shared file tree, with file locks and in-place writes, that Servers of one Workspace and Location mount at a path they choose (`phron_file_system_mount`), and that Sandboxes see as folders (`file_systems` on `phron_sandbox`). " +
 			"It is made over a bucket of the Organization's Object Storage, and every file is copied to that bucket as a plain object a moment after it is closed. " +
 			"The reserved cache is billed by the hour whether it is full or not, and operations above a monthly allowance are billed too; the bucket is billed by Object Storage. " +
 			"Creating it waits until it is active. Destroying it removes the cache and keeps the bucket and its objects. Files not yet copied to the bucket exist only in the cache: " +
 			"by default a destroy waits until they are copied, and the API refuses it while they are not; `discard_unexported_files` says otherwise. " +
 			"Read the price with `data.phron_file_system_quote` and pass it as `accepted_hourly_price`; the create and a resize are refused when the price has changed. " +
-			"A Workspace holds up to 10 File Systems and a File System up to 64 Mounts. Objects uploaded straight to the bucket with S3 appear in the File System only after the bucket is read again, which the console's \"Read the bucket again\" button does.",
+			"A Workspace holds up to 10 Shared File Systems and a Shared File System up to 64 Mounts. Objects uploaded straight to the bucket with S3 appear in the Shared File System only after the bucket is read again, which the console's \"Read the bucket again\" button does.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
-				Description:   "The File System id.",
+				Description:   "The Shared File System id.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"name": schema.StringAttribute{
 				Required:      true,
-				Description:   "The name, 1 to 63 characters, unique among the Workspace's File Systems, without spaces around it. The default mount path is `/mnt/<name>`. Changing it replaces the File System.",
+				Description:   "The name, 1 to 63 characters, unique among the Workspace's Shared File Systems, without spaces around it. The default mount path is `/mnt/<name>`. Changing it replaces the Shared File System.",
 				Validators:    []validator.String{stringvalidator.LengthBetween(1, 63), trimmedString{}},
 				PlanModifiers: replace,
 			},
 			"workspace_id": schema.StringAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "The Workspace it belongs to, for good. Leave it out for the Organization's default Workspace (an empty value is refused). Changing it replaces the File System.",
+				Description:   "The Workspace it belongs to, for good. Leave it out for the Organization's default Workspace (an empty value is refused). Changing it replaces the Shared File System.",
 				Validators:    []validator.String{stringvalidator.LengthAtLeast(1)},
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
 			},
 			"location": schema.StringAttribute{
 				Required:      true,
-				Description:   "The Location id it is in, for good: `fsn1` or `hel1` (see `data.phron_locations`). Only Servers of that Location can mount it. Changing it replaces the File System.",
+				Description:   "The Location id it is in, for good: `fsn1` or `hel1` (see `data.phron_locations`). Only Servers of that Location can mount it. Changing it replaces the Shared File System.",
 				PlanModifiers: replace,
 			},
 			"bucket": schema.StringAttribute{
 				Required: true,
-				Description: "The full name (`phron_storage_bucket.full_name`) of an existing bucket of the Organization's Object Storage in this Workspace and Location. One bucket serves one File System at a time. " +
-					"Phron turns versioning on in the bucket and expires its noncurrent versions after 7 days when the File System is created. The bucket and its objects are kept when the File System is destroyed. Changing it replaces the File System.",
+				Description: "The full name (`phron_storage_bucket.full_name`) of an existing bucket of the Organization's Object Storage in this Workspace and Location. One bucket serves one Shared File System at a time. " +
+					"Phron turns versioning on in the bucket and expires its noncurrent versions after 7 days when the Shared File System is created. The bucket and its objects are kept when the Shared File System is destroyed. Changing it replaces the Shared File System.",
 				PlanModifiers: replace,
 			},
 			"cache_size_gib": schema.Int64Attribute{
 				Required: true,
 				Description: fmt.Sprintf("The reserved cache in GiB: %d to %d in steps of %d, or %d. It is billed by the hour whether it is full or not. "+
-					"Changing it resizes the File System in place while its Mounts keep working. A shrink moves the cache onto smaller disks while the File System keeps running, and first waits for the files not yet copied to the bucket to be copied; "+
+					"Changing it resizes the Shared File System in place while its Mounts keep working. A shrink moves the cache onto smaller disks while the Shared File System keeps running, and first waits for the files not yet copied to the bucket to be copied; "+
 					"the API refuses it while the files in the cache would not fit the smaller size or while the copy to the bucket is stalled.",
 					minCacheGiB, maxCacheGiB, cacheStepGiB, fullCacheGiB),
 				Validators: []validator.Int64{cacheSizeValidator{}},
@@ -186,7 +186,7 @@ func (r *fileSystemResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Optional: true,
 				Computed: true,
 				Default:  booldefault.StaticBool(false),
-				Description: "Whether destroying the File System deletes the files that are not yet copied to the bucket. **true deletes them for good**: they exist only in the cache, " +
+				Description: "Whether destroying the Shared File System deletes the files that are not yet copied to the bucket. **true deletes them for good**: they exist only in the cache, " +
 					"so they are lost. The bucket and the files already in it are kept, and a file whose data had not been copied can remain in the bucket as an empty object. The default, false, makes a destroy wait until those files are copied; the API refuses it while they are not. " +
 					"The destroy reads this value from the state, so set it to true and apply first (that apply changes nothing in Phron), then destroy.",
 			},
@@ -201,17 +201,17 @@ func (r *fileSystemResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			},
 			"private_network_id": schema.StringAttribute{
 				Computed:      true,
-				Description:   "The Private Network the File System is reachable on. It is made with the File System and belongs to it alone; every Server that mounts it is attached to that network.",
+				Description:   "The Private Network the Shared File System is reachable on. It is made with the Shared File System and belongs to it alone; every Server that mounts it is attached to that network.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"storage_key_id": schema.StringAttribute{
 				Computed:      true,
-				Description:   "The Workspace Key that gives the File System access to the bucket. It is limited to that bucket, named for the File System, and cannot be deleted while the File System exists.",
+				Description:   "The Workspace Key that gives the Shared File System access to the bucket. It is limited to that bucket, named for the Shared File System, and cannot be deleted while the Shared File System exists.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"hourly_price": schema.StringAttribute{
 				Computed:    true,
-				Description: "What one hour of the File System costs now (its cache, plus its own charge), before operations above the monthly allowance, as a decimal string in `currency`. Billed from the first whole hour it is active.",
+				Description: "What one hour of the Shared File System costs now (its cache, plus its own charge), before operations above the monthly allowance, as a decimal string in `currency`. Billed from the first whole hour it is active.",
 			},
 			"currency": schema.StringAttribute{
 				Computed:      true,
@@ -275,7 +275,7 @@ func fileSystemSettled(fs *phronv1.FileSystem) (bool, error) {
 	case phronv1.FileSystemState_FILE_SYSTEM_STATE_FAILED,
 		phronv1.FileSystemState_FILE_SYSTEM_STATE_STOPPED,
 		phronv1.FileSystemState_FILE_SYSTEM_STATE_DELETING:
-		return false, fmt.Errorf("the File System is %s: %s", enumWord("FILE_SYSTEM_STATE_", fs.GetState().String()), reasonOrDefault(fs))
+		return false, fmt.Errorf("the Shared File System is %s: %s", enumWord("FILE_SYSTEM_STATE_", fs.GetState().String()), reasonOrDefault(fs))
 	}
 	return false, nil
 }
@@ -345,7 +345,7 @@ func (r *fileSystemResource) createWhenNameFree(ctx context.Context, req *phronv
 		return false, nil
 	})
 	if errors.Is(err, errWaitTimedOut) && refusal != nil {
-		return nil, fmt.Errorf("the name %q or the bucket %q is still held by a File System being deleted after %s; try again once it is gone (%s)",
+		return nil, fmt.Errorf("the name %q or the bucket %q is still held by a Shared File System being deleted after %s; try again once it is gone (%s)",
 			req.GetName(), req.GetBucket(), fileSystemNameWait, describe(refusal))
 	}
 	return created, err
@@ -372,7 +372,7 @@ func (r *fileSystemResource) doCreate(ctx context.Context, m *fileSystemModel) e
 		return err
 	}
 	applyFileSystem(m, created)
-	last, err := r.waitFileSystem(ctx, created.GetId(), "the File System to be active", fileSystemCreateTimeout, fileSystemSettled)
+	last, err := r.waitFileSystem(ctx, created.GetId(), "the Shared File System to be active", fileSystemCreateTimeout, fileSystemSettled)
 	if last != nil {
 		applyFileSystem(m, last)
 	}
@@ -387,7 +387,7 @@ func (r *fileSystemResource) Create(ctx context.Context, req resource.CreateRequ
 	}
 	err := r.doCreate(ctx, &m)
 	if err != nil {
-		addErr(&resp.Diagnostics, "Creating the File System failed", err)
+		addErr(&resp.Diagnostics, "Creating the Shared File System failed", err)
 	}
 	// Nothing was created when the id is still unknown: there is no state to keep.
 	if m.ID.IsUnknown() {
@@ -425,7 +425,7 @@ func (r *fileSystemResource) Read(ctx context.Context, req resource.ReadRequest,
 	}
 	gone, err := r.doRead(ctx, &m)
 	if err != nil {
-		addErr(&resp.Diagnostics, "Reading the File System failed", err)
+		addErr(&resp.Diagnostics, "Reading the Shared File System failed", err)
 		return
 	}
 	if gone {
@@ -458,13 +458,13 @@ func (r *fileSystemResource) doResize(ctx context.Context, m *fileSystemModel) e
 	if err != nil {
 		return err
 	}
-	last, err := r.waitFileSystem(ctx, id, "the File System to be resized", fileSystemResizeTimeout, func(fs *phronv1.FileSystem) (bool, error) {
+	last, err := r.waitFileSystem(ctx, id, "the Shared File System to be resized", fileSystemResizeTimeout, func(fs *phronv1.FileSystem) (bool, error) {
 		done, err := fileSystemSettled(fs)
 		if err != nil || !done {
 			return done, err
 		}
 		if int64(fs.GetCacheSizeGib()) != size {
-			return false, fmt.Errorf("the File System kept its %d GiB cache: %s", fs.GetCacheSizeGib(), reasonOrDefault(fs))
+			return false, fmt.Errorf("the Shared File System kept its %d GiB cache: %s", fs.GetCacheSizeGib(), reasonOrDefault(fs))
 		}
 		return true, nil
 	})
@@ -496,7 +496,7 @@ func (r *fileSystemResource) Update(ctx context.Context, req resource.UpdateRequ
 		return
 	}
 	if err := r.doUpdate(ctx, &plan, &prior); err != nil {
-		addErr(&resp.Diagnostics, "Resizing the File System failed", err)
+		addErr(&resp.Diagnostics, "Resizing the Shared File System failed", err)
 		saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
 		return
 	}
@@ -507,7 +507,7 @@ func (r *fileSystemResource) Update(ctx context.Context, req resource.UpdateRequ
 // not yet copied to the bucket are deleted with the cache; without it the API refuses the delete while there are any. A
 // delete the API ends in FAILED is an error with its reason, not a wait to the timeout.
 func (r *fileSystemResource) doDelete(ctx context.Context, id string, discard bool) error {
-	return deleteUntilGone(ctx, "the File System to be deleted", fileSystemDeleteTimeout,
+	return deleteUntilGone(ctx, "the Shared File System to be deleted", fileSystemDeleteTimeout,
 		func(ctx context.Context) error {
 			_, err := r.clients.FileSystem.DeleteFileSystem(ctx, connect.NewRequest(&phronv1.DeleteFileSystemRequest{
 				FileSystemId:           id,
@@ -518,7 +518,7 @@ func (r *fileSystemResource) doDelete(ctx context.Context, id string, discard bo
 		func(ctx context.Context) (*phronv1.FileSystem, error) { return getFileSystem(ctx, r.clients, id) },
 		func(fs *phronv1.FileSystem) (bool, error) {
 			if fs.GetState() == phronv1.FileSystemState_FILE_SYSTEM_STATE_FAILED {
-				return false, fmt.Errorf("the File System could not be deleted: %s", reasonOrDefault(fs))
+				return false, fmt.Errorf("the Shared File System could not be deleted: %s", reasonOrDefault(fs))
 			}
 			return false, nil
 		})
@@ -531,7 +531,7 @@ func (r *fileSystemResource) Delete(ctx context.Context, req resource.DeleteRequ
 		return
 	}
 	if err := r.doDelete(ctx, m.ID.ValueString(), m.DiscardUnexportedFile.ValueBool()); err != nil {
-		addErr(&resp.Diagnostics, "Deleting the File System failed", err)
+		addErr(&resp.Diagnostics, "Deleting the Shared File System failed", err)
 	}
 }
 

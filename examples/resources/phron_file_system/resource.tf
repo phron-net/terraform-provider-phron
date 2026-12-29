@@ -1,4 +1,4 @@
-# A File System over a bucket of the Organization's Object Storage, with a 50 GiB cache. Creating it waits until it is
+# A Shared File System over a bucket of the Organization's Object Storage, with a 50 GiB cache. Creating it waits until it is
 # active. Destroying it keeps the bucket and its objects. Servers in the same Location mount it with phron_file_system_mount.
 resource "phron_storage_bucket" "uploads" {
   name     = "uploads"
@@ -6,7 +6,7 @@ resource "phron_storage_bucket" "uploads" {
 }
 
 # The price in force for this cache size, as the plan shows it. The create, and a resize, are refused when it has changed
-# by the time they run. Keep cache_size_gib here equal to the File System's.
+# by the time they run. Keep cache_size_gib here equal to the Shared File System's.
 data "phron_file_system_quote" "shared" {
   location       = "fsn1"
   cache_size_gib = 50

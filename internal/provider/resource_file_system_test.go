@@ -119,7 +119,7 @@ func (f *fakeFileSystemService) CreateFileSystem(_ context.Context, req *connect
 		}
 		if f.deletingFor > 0 {
 			f.deletingFor--
-			return nil, connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("a File System being deleted holds the name or the bucket"))
+			return nil, connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("a Shared File System being deleted holds the name or the bucket"))
 		}
 		delete(f.fss, old.GetId())
 	}
@@ -482,7 +482,7 @@ func TestFileSystemLifecycle(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 	if m.State.ValueString() != "active" || m.CacheSizeGiB.ValueInt64() != 50 {
-		t.Fatalf("created File System: state=%v cache=%v", m.State, m.CacheSizeGiB)
+		t.Fatalf("created Shared File System: state=%v cache=%v", m.State, m.CacheSizeGiB)
 	}
 	if m.HourlyPrice.ValueString() != "0.0421" || m.Currency.ValueString() != "EUR" {
 		t.Fatalf("price not recorded: %v %v", m.HourlyPrice, m.Currency)
@@ -515,7 +515,7 @@ func TestFileSystemLifecycle(t *testing.T) {
 		t.Fatalf("resize: %v", err)
 	}
 	if resize.CacheSizeGiB.ValueInt64() != 60 || resize.State.ValueString() != "active" {
-		t.Fatalf("resized File System: cache=%v state=%v", resize.CacheSizeGiB, resize.State)
+		t.Fatalf("resized Shared File System: cache=%v state=%v", resize.CacheSizeGiB, resize.State)
 	}
 
 	if err := mr.doDelete(ctx, mt); err != nil {
@@ -532,7 +532,7 @@ func TestFileSystemLifecycle(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 	if fake.count() != 0 {
-		t.Fatalf("the File System is still there after delete")
+		t.Fatalf("the Shared File System is still there after delete")
 	}
 	if gone, err := fsr.doRead(ctx, m); err != nil || !gone {
 		t.Fatalf("read after delete: gone=%v err=%v", gone, err)
@@ -586,10 +586,10 @@ func TestFileSystemUpdateWithoutResizeCallsNothing(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 	if fake.resizes != 0 {
-		t.Fatalf("a change without a new cache size resized the File System %d times", fake.resizes)
+		t.Fatalf("a change without a new cache size resized the Shared File System %d times", fake.resizes)
 	}
 	if plan.ID.ValueString() != m.ID.ValueString() || plan.State.ValueString() != "active" || plan.HourlyPrice.ValueString() != "0.0421" {
-		t.Fatalf("the computed attributes must come from the File System: %+v", plan)
+		t.Fatalf("the computed attributes must come from the Shared File System: %+v", plan)
 	}
 }
 
@@ -674,7 +674,7 @@ func TestFileSystemCreateGivesUpOnAFileSystemThatNeverGoes(t *testing.T) {
 	fsr := &fileSystemResource{clients: testAPI{Server: &fakeNetworkServer{}, FileSystem: fake}.clients(t)}
 
 	err := fsr.doCreate(ctx, testFileSystemModel("shared"))
-	if err == nil || !strings.Contains(err.Error(), "still held by a File System being deleted") {
+	if err == nil || !strings.Contains(err.Error(), "still held by a Shared File System being deleted") {
 		t.Fatalf("create: got %v, want the bounded refusal", err)
 	}
 }
