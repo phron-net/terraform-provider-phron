@@ -15,4 +15,9 @@ resource "phron_sandbox" "agent" {
 
   # A File System of the same Workspace and Location; every Sandbox that names it sees the same files.
   # file_systems = [{ file_system_id = phron_file_system.shared.id, path = "/shared" }]
+
+  # A Private Network of the same Workspace and Location: the Sandbox reaches the Servers on it by their private
+  # addresses. A firewall inside a Server must allow the addresses its connections come from, which are
+  # private_network_gateway_addresses[phron_private_network.backend.id], to hand to the Server in its user_data.
+  # private_network_ids = [phron_private_network.backend.id]
 }

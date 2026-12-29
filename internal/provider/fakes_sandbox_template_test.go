@@ -67,6 +67,7 @@ func (f *fakeSandboxService) makeTemplate(requestID string, s *phronv1.SandboxTe
 		DefaultSize: proto.Clone(s.GetDefaultSize()).(*phronv1.SandboxSize), DefaultIdleTimeoutSeconds: idle,
 		DefaultEgressPolicy: s.GetDefaultEgressPolicy(),
 		FileSystems:         s.GetFileSystems(),
+		PrivateNetworkIds:   s.GetPrivateNetworkIds(),
 		CreatedAt:           timestamppb.Now(),
 	}
 	if tpl.DefaultSize.DiskGib == nil {

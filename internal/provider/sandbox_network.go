@@ -55,13 +55,14 @@ func addNetworkAttributes(attrs map[string]schema.Attribute) {
 		Optional: true,
 		Description: "What the Sandbox's outgoing connections do when no rule of `egress_rules` matches: `allow` or `deny`. " +
 			"Left out, the Sandbox keeps its template's egress policy. Changed in place; removing it replaces the Sandbox. " +
-			"Private address ranges, Phron's own networks and mail ports 25 and 465 are closed whatever the policy says.",
+			"Private address ranges, Phron's own networks and mail ports 25 and 465 are closed whatever the policy says. The one exception is the address ranges of the Private Networks in `private_network_ids`: " +
+			"there the rules that name addresses or no destination apply and a `domain` rule does not; ports 25 and 465 stay closed there too.",
 		Validators:    []validator.String{stringvalidator.OneOf("allow", "deny")},
 		PlanModifiers: []planmodifier.String{replaceWhenRemoved()},
 	}
 	attrs["egress_rules"] = schema.ListNestedAttribute{
 		Optional:    true,
-		Description: "Egress rules, read in order: the first that matches a connection decides. At most 100. Needs `egress_default`. Changed in place.",
+		Description: "Egress rules: the most specific rule that matches a connection decides it, and between equally specific ones a `deny` wins; their order means nothing. At most 100. Needs `egress_default`. Changed in place.",
 		Validators: []validator.List{
 			listvalidator.SizeBetween(1, 100),
 			listvalidator.AlsoRequires(path.MatchRoot("egress_default")),

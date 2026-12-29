@@ -44,13 +44,17 @@ type fakeSandboxService struct {
 	nextVersion   int
 	// replacedOldest is replace_oldest_unused of every publish, in order.
 	replacedOldest []bool
+
+	// The Private Networks a Sandbox can be on (fakes_private_network_test.go).
+	networks    map[string]*fakeNetwork
+	nextNetwork int
 }
 
 func newFakeSandboxService() *fakeSandboxService {
 	return &fakeSandboxService{
 		sandboxes: map[string]*phronv1.Sandbox{}, byRequest: map[string]*phronv1.Sandbox{}, newestVersion: 1,
 		templates: map[string]*phronv1.SandboxTemplate{}, versions: map[string][]*phronv1.SandboxTemplateVersion{},
-		templateByReq: map[string]string{},
+		templateByReq: map[string]string{}, networks: map[string]*fakeNetwork{},
 	}
 }
 
@@ -106,6 +110,15 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 	if len(sb.FileSystems) == 0 && !m.GetWithoutFileSystems() {
 		sb.FileSystems = f.templates[m.GetTemplateId()].GetFileSystems()
 	}
+	ids := m.GetPrivateNetworkIds()
+	if len(ids) == 0 && !m.GetWithoutPrivateNetworks() {
+		ids = f.templates[m.GetTemplateId()].GetPrivateNetworkIds()
+	}
+	networks, err := f.attach(ids, m.GetLocation())
+	if err != nil {
+		return nil, err
+	}
+	sb.PrivateNetworks = networks
 	f.sandboxes[sb.GetId()] = sb
 	f.byRequest[m.GetRequestId()] = sb
 	return connect.NewResponse(&phronv1.CreateSandboxResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox)}), nil

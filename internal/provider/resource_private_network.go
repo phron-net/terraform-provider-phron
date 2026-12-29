@@ -53,9 +53,9 @@ func (r *privateNetworkResource) Metadata(_ context.Context, req resource.Metada
 
 func (r *privateNetworkResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "A Private Network: a layer 2 network with its own address range between Servers of one Workspace in one Location. " +
-			"A Server attached to it (`private_network_ids` of phron_server) has a second network interface on it, reachable only from the network's other Servers; " +
-			"the public interface stays the Server's only route out. There is no charge for a Private Network. Creating it waits until it is ready; destroying it needs every Server detached.",
+		Description: "A Private Network: a layer 2 network with its own address range between Servers of one Workspace in one Location, which Sandboxes of the same Workspace and Location can be attached to as well. " +
+			"A Server attached to it (`private_network_ids` of phron_server) has a second network interface on it, reachable only from what else is attached to the network: its other Servers and Sandboxes; " +
+			"the public interface stays the Server's only route out. There is no charge for a Private Network. Creating it waits until it is ready; destroying it needs every Server detached, and every Sandbox detached or deleted.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,

@@ -1,4 +1,4 @@
-# A private network between Servers of one Workspace in one Location. There is no charge for it.
+# A private network for Servers of one Workspace in one Location. There is no charge for it.
 resource "phron_private_network" "backend" {
   name     = "backend"
   location = "fsn1" # an id from data.phron_locations

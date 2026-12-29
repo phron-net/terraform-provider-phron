@@ -31,6 +31,7 @@ type sandboxTemplateDataModel struct {
 	EgressDefault    types.String `tfsdk:"egress_default"`
 	PublishedVersion types.Int64  `tfsdk:"published_version"`
 	FileSystems      types.Set    `tfsdk:"file_systems"`
+	PrivateNetworks  types.Set    `tfsdk:"private_network_ids"`
 }
 
 func (d *sandboxTemplateDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -56,6 +57,11 @@ func (d *sandboxTemplateDataSource) Schema(_ context.Context, _ datasource.Schem
 				Computed:     true,
 				Description:  "The File Systems those Sandboxes have, unless a Sandbox says otherwise.",
 				NestedObject: schema.NestedAttributeObject{Attributes: fileSystemDataAttributes()},
+			},
+			"private_network_ids": schema.SetAttribute{
+				ElementType: types.StringType,
+				Computed:    true,
+				Description: "The Private Networks those Sandboxes are attached to, unless a Sandbox says otherwise.",
 			},
 		},
 	}
@@ -88,5 +94,6 @@ func (d *sandboxTemplateDataSource) Read(ctx context.Context, req datasource.Rea
 	m.EgressDefault = types.StringValue(egressDefaultWord(t))
 	m.PublishedVersion = types.Int64Value(int64(t.GetPublishedVersion()))
 	m.FileSystems = fileSystemsValue(ctx, types.SetNull(fileSystemType), t.GetFileSystems(), &resp.Diagnostics)
+	m.PrivateNetworks = stringSet(t.GetPrivateNetworkIds())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }

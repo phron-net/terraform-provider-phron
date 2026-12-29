@@ -23,6 +23,9 @@ resource "phron_sandbox_template" "agent" {
   vcpus      = 2
   memory_gib = 4
   disk_gib   = 10
+
+  # The Private Networks its Sandboxes are attached to unless a Sandbox says otherwise.
+  # private_network_ids = [phron_private_network.backend.id]
 }
 ```
 
@@ -44,6 +47,7 @@ resource "phron_sandbox_template" "agent" {
 - `file_systems` (Attributes Set) File Systems a Sandbox that starts from the template has, unless the Sandbox says otherwise, at most 4. Each is a File System of the template's Workspace. Changing it replaces the template. (see [below for nested schema](#nestedatt--file_systems))
 - `idle_timeout_seconds` (Number) Seconds without activity after which a Sandbox that starts from the template is paused; 600 (10 minutes) by default. Changing it replaces the template.
 - `image` (String) The OCI image the template boots from, such as `ghcr.io/example/agent:1.4`. Set one of `image`, `dockerfile` and `repository`. Changing it publishes a new version in place.
+- `private_network_ids` (Set of String) Ids of the Private Networks a Sandbox that starts from the template is attached to, unless the Sandbox says otherwise, at most 4. Each is a Private Network of the template's Workspace; a create in another Location than the network's is refused. A Sandbox made with a Phron API Key has them too. Changing it replaces the template.
 - `registry_password` (String, Sensitive) The password that pulls a private `image`. Write-only at the API: it is kept in the state and never read back.
 - `registry_username` (String) The user that pulls a private `image`. Set with `registry_password`. Not read back from the API: a change to it alone publishes nothing.
 - `replace_oldest_unused` (Boolean) What publishing does when the template already keeps 20 versions. Left out or false, the publish is refused. True, the oldest version that nothing uses is removed first, and its stored image is no longer billed. A version is in use while a Sandbox made from it exists or a template saved from such a Sandbox holds it, and the newest published version is never removed. A change to it alone publishes nothing.

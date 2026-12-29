@@ -8,4 +8,7 @@ resource "phron_sandbox_template" "agent" {
   vcpus      = 2
   memory_gib = 4
   disk_gib   = 10
+
+  # The Private Networks its Sandboxes are attached to unless a Sandbox says otherwise.
+  # private_network_ids = [phron_private_network.backend.id]
 }

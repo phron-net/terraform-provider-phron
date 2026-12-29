@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -69,6 +70,8 @@ type sandboxModel struct {
 	StableNameToken        types.String `tfsdk:"stable_name_token"`
 	FileSystems            types.Set    `tfsdk:"file_systems"`
 	ResumeRefusedBy        types.String `tfsdk:"resume_refused_by_file_system_id"`
+	PrivateNetworkIDs      types.Set    `tfsdk:"private_network_ids"`
+	GatewayAddresses       types.Map    `tfsdk:"private_network_gateway_addresses"`
 }
 
 func (r *sandboxResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -84,10 +87,10 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		Description: "A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, " +
 			"pauses with its memory and processes kept, and is billed by the second while it runs. " +
 			"Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. " +
-			"A Sandbox can use your File Systems (`file_systems`). " +
+			"A Sandbox can use your File Systems (`file_systems`) and reach the Servers on your Private Networks (`private_network_ids`). " +
 			"A Sandbox is fixed at creation in its template, template version, Location, Workspace and size (vCPUs, memory and disk): changing any of them replaces the Sandbox with a new one. " +
 			"A new `code` Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 40 GiB for each vCPU; the whole disk is billed while it runs. " +
-			"Its timeouts, egress policy and stable name auth change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
+			"Its timeouts, egress policy, stable name auth and Private Networks change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -175,6 +178,26 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Validators:   []validator.Set{setvalidator.SizeAtMost(maxFileSystems)},
 				NestedObject: schema.NestedAttributeObject{Attributes: fileSystemAttributes()},
 			},
+			"private_network_ids": schema.SetAttribute{
+				ElementType: types.StringType,
+				Optional:    true,
+				Computed:    true,
+				Description: "Ids of the Private Networks (`phron_private_network`) whose Servers the Sandbox reaches by their private addresses, over TCP and UDP, at most 4, " +
+					"each of the Sandbox's Workspace and Location. Left out, the Sandbox has its template's, and reports them; `[]` is none. " +
+					"Changed in place, on a running and on a paused Sandbox, which keeps its memory. Removing the argument leaves what is attached: set `[]` to detach. " +
+					"To delete a `phron_private_network` the Sandbox is on, apply the detach first and the removal after it, or give the network `lifecycle { create_before_destroy = true }` beforehand: " +
+					"without it Terraform deletes the network before it updates the Sandbox, and the API refuses. " +
+					"Up to 250 Mbit/s each way for one Sandbox, and up to 500 Mbit/s for all the Sandboxes on a network together. Several Sandboxes may have to share 250 Mbit/s. After a detach, new connections are refused and open ones are closed within about 10 seconds; if Phron cannot check an open connection, it can take up to 10 minutes. Ports 25 and 465 are closed towards a Private Network too, for TCP and UDP, whatever the policy; port 587 follows the policy. A Server cannot open a connection to the Sandbox. The Sandbox's egress policy applies: with `egress_default = \"deny\"`, allow the network's range with a `cidr` rule.",
+				Validators:    privateNetworkIDValidators(),
+				PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
+			},
+			"private_network_gateway_addresses": schema.MapAttribute{
+				ElementType: gatewayAddressesType,
+				Computed:    true,
+				Description: "For each attached Private Network, by its id, the addresses the Sandbox's connections reach a Server from: two IPv4 addresses, and two IPv6 ones too " +
+					"when the network has an IPv6 range. A firewall inside a Server must allow all of them. They are the same for every Sandbox on the network and stay for as long as the network exists.",
+				PlanModifiers: []planmodifier.Map{keepWhileSameNetworks()},
+			},
 			"state": schema.StringAttribute{
 				Computed:    true,
 				Description: "`creating`, `running`, `paused`, `quarantined`, `deleting` or `deleted`, as the API reports it when the Sandbox is read. A Sandbox pauses when it is idle, so this changes outside Terraform.",
@@ -229,6 +252,8 @@ func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 	m.StateReason = types.StringValue(enumWord("SANDBOX_STATE_REASON_", sb.GetStateReason().String()))
 	m.CreatedAt = types.StringValue(rfc3339(sb.GetCreatedAt()))
 	applyNetwork(m, sb)
+	m.PrivateNetworkIDs = attachedNetworks(sb)
+	m.GatewayAddresses = gatewayAddresses(sb)
 	m.ResumeRefusedBy = types.StringNull()
 	if sb.ResumeRefusedByFileSystemId != nil {
 		m.ResumeRefusedBy = types.StringValue(sb.GetResumeRefusedByFileSystemId())
@@ -312,6 +337,8 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 	body.EgressPolicy = egressPolicy(ctx, &m, &resp.Diagnostics)
 	body.FileSystems = fileSystemsProto(ctx, m.FileSystems, &resp.Diagnostics)
 	body.WithoutFileSystems = !m.FileSystems.IsNull() && len(m.FileSystems.Elements()) == 0
+	body.PrivateNetworkIds = privateNetworkIDs(ctx, m.PrivateNetworkIDs, &resp.Diagnostics)
+	body.WithoutPrivateNetworks = !m.PrivateNetworkIDs.IsNull() && !m.PrivateNetworkIDs.IsUnknown() && len(m.PrivateNetworkIDs.Elements()) == 0
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -390,7 +417,8 @@ func (r *sandboxResource) Read(ctx context.Context, req resource.ReadRequest, re
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
-// Update changes the timeouts, the egress policy and the stable name, what changes in place, and reads the result back.
+// Update changes what changes in place (the timeouts, the egress policy, the File Systems, the Private Networks and the
+// stable name) and reads the result back.
 func (r *sandboxResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan, prior sandboxModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -443,6 +471,17 @@ func (r *sandboxResource) Update(ctx context.Context, req resource.UpdateRequest
 		}
 		if err := r.setFileSystems(ctx, prior.ID.ValueString(), wanted); err != nil {
 			addErr(&resp.Diagnostics, "Changing the Sandbox's File Systems failed", err)
+			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
+			return
+		}
+	}
+	if !plan.PrivateNetworkIDs.IsUnknown() && !plan.PrivateNetworkIDs.Equal(prior.PrivateNetworkIDs) {
+		wanted := privateNetworkIDs(ctx, plan.PrivateNetworkIDs, &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if err := r.setPrivateNetworks(ctx, prior.ID.ValueString(), wanted); err != nil {
+			addErr(&resp.Diagnostics, "Changing the Sandbox's Private Networks failed", err)
 			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
 			return
 		}

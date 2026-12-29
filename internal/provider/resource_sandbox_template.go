@@ -69,6 +69,7 @@ type sandboxTemplateModel struct {
 	FileSystems      types.Set    `tfsdk:"file_systems"`
 	Repository       types.Object `tfsdk:"repository"`
 	ReplaceOldest    types.Bool   `tfsdk:"replace_oldest_unused"`
+	PrivateNetworks  types.Set    `tfsdk:"private_network_ids"`
 }
 
 // templateRepositoryModel is the `repository` attribute.
@@ -167,6 +168,14 @@ func (r *sandboxTemplateResource) Schema(_ context.Context, _ resource.SchemaReq
 				Validators:    []validator.Set{setvalidator.SizeAtMost(maxFileSystems)},
 				NestedObject:  schema.NestedAttributeObject{Attributes: fileSystemAttributes()},
 				PlanModifiers: []planmodifier.Set{replaceWhenOtherFileSystems()},
+			},
+			"private_network_ids": schema.SetAttribute{
+				ElementType: types.StringType,
+				Optional:    true,
+				Description: "Ids of the Private Networks a Sandbox that starts from the template is attached to, unless the Sandbox says otherwise, at most 4. " +
+					"Each is a Private Network of the template's Workspace; a create in another Location than the network's is refused. A Sandbox made with a Phron API Key has them too. Changing it replaces the template.",
+				Validators:    privateNetworkIDValidators(),
+				PlanModifiers: []planmodifier.Set{replaceWhenOtherPrivateNetworks()},
 			},
 			"image": schema.StringAttribute{
 				Optional:    true,
@@ -354,6 +363,9 @@ func applyTemplate(m *sandboxTemplateModel, t *phronv1.SandboxTemplate) {
 			m.FileSystems = set
 		}
 	}
+	if len(t.GetPrivateNetworkIds()) > 0 || !m.PrivateNetworks.IsNull() {
+		m.PrivateNetworks = stringSet(t.GetPrivateNetworkIds())
+	}
 }
 
 // templateVersionPage is one page of a template's versions, newest first.
@@ -433,6 +445,7 @@ func (r *sandboxTemplateResource) Create(ctx context.Context, req resource.Creat
 	}
 	settings := templateSettings(&m)
 	settings.FileSystems = fileSystemsProto(ctx, m.FileSystems, &resp.Diagnostics)
+	settings.PrivateNetworkIds = privateNetworkIDs(ctx, m.PrivateNetworks, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}

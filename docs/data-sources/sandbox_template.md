@@ -39,6 +39,7 @@ output "agent_published_version" {
 - `idle_timeout_seconds` (Number) Seconds without activity before those Sandboxes are paused.
 - `memory_gib` (Number) Memory in GiB of the Sandboxes that start from it.
 - `name` (String) The template's name.
+- `private_network_ids` (Set of String) The Private Networks those Sandboxes are attached to, unless a Sandbox says otherwise.
 - `published_version` (Number) The number of the newest published version; 0 while none is published.
 - `vcpus` (Number) Virtual CPUs of the Sandboxes that start from it.
 - `visibility` (String) `ready` for a template of Phron, `workspace` for one of your own.

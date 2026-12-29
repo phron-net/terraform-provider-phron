@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.56.0
+
+- `phron_sandbox` takes `private_network_ids`, the Private Networks whose Servers it reaches, at most 4. It changes in place, on a running and on a paused Sandbox. Left out, the Sandbox has its template's; `[]` is none, and removing the argument leaves what is attached. The new read-only `private_network_gateway_addresses` holds, for each network, the addresses a Server's firewall must allow.
+  One apply cannot both detach a network and delete it unless the `phron_private_network` has `create_before_destroy` (Terraform deletes before it updates).
+- `phron_sandbox_template` takes `private_network_ids` too (changing it replaces the template), and the data source reports it.
+- The description of `phron_private_network` says that Sandboxes can be attached to a Private Network, and that destroying one needs them detached or deleted too.
+- Fixed in the description of `phron_sandbox`'s `egress_rules`: the most specific rule that matches decides, not the first.
+
 ## 0.55.0
 
 - A `code` Sandbox or template with 16 vCPUs can have a disk of up to 640 GiB: 40 GiB for each vCPU at every size.
