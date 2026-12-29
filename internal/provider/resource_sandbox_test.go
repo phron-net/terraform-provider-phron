@@ -143,11 +143,11 @@ func TestPlanApplySandboxTier(t *testing.T) {
 			ConfigPlanChecks: expectReplace(sandboxAddr),
 			Check:            tier("performance"),
 		},
-		resource.TestStep{Config: sandboxConfig(""), PlanOnly: true},
 		resource.TestStep{
 			Config:      sandboxConfig(`  cpu = "fastest"`),
 			ExpectError: regexp.MustCompile(`(?s)cpu.*performance`),
 		},
+		resource.TestStep{Config: sandboxConfig(""), PlanOnly: true},
 	)
 }
 
