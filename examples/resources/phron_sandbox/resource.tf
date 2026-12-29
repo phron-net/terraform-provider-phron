@@ -23,4 +23,9 @@ resource "phron_sandbox" "agent" {
   # addresses. A firewall inside a Server must allow the addresses its connections come from, which are
   # private_network_gateway_addresses[phron_private_network.backend.id], to hand to the Server in its user_data.
   # private_network_ids = [phron_private_network.backend.id]
+
+  # And back: the Servers and Sandboxes on the network connect to these TCP ports of the Sandbox, at
+  # private_network_addresses[phron_private_network.backend.id]. Protect the app with a password.
+  # private_network_ports              = { (phron_private_network.backend.id) = [5432] }
+  # wake_on_private_network_connection = false
 }

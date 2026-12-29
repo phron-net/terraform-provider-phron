@@ -73,6 +73,9 @@ type sandboxModel struct {
 	ResumeRefusedBy        types.String `tfsdk:"resume_refused_by_file_system_id"`
 	PrivateNetworkIDs      types.Set    `tfsdk:"private_network_ids"`
 	GatewayAddresses       types.Map    `tfsdk:"private_network_gateway_addresses"`
+	NetworkPorts           types.Map    `tfsdk:"private_network_ports"`
+	NetworkAddresses       types.Map    `tfsdk:"private_network_addresses"`
+	Wake                   types.Bool   `tfsdk:"wake_on_private_network_connection"`
 }
 
 func (r *sandboxResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -88,10 +91,10 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		Description: "A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, " +
 			"pauses with its memory and processes kept, and is billed by the second while it runs. " +
 			"Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. " +
-			"A Sandbox can use your Shared File Systems (`file_systems`) and reach the Servers on your Private Networks (`private_network_ids`). " +
+			"A Sandbox can use your Shared File Systems (`file_systems`) and reach the Servers on your Private Networks (`private_network_ids`), which can also connect into it (`private_network_ports`). " +
 			"A Sandbox is fixed at creation in its template, template version, Location, Workspace, size (vCPUs, memory and disk) and tier (`cpu`): changing any of them replaces the Sandbox with a new one. " +
 			"A new `code` Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 2 to 40 GiB for each vCPU; the whole disk is billed while it runs. " +
-			"Its timeouts, egress policy, stable name auth and Private Networks change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
+			"Its timeouts, egress policy, stable name auth, Private Networks and accepted ports change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -195,7 +198,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"Changed in place, on a running and on a paused Sandbox, which keeps its memory. Removing the argument leaves what is attached: set `[]` to detach. " +
 					"To delete a `phron_private_network` the Sandbox is on, apply the detach first and the removal after it, or give the network `lifecycle { create_before_destroy = true }` beforehand: " +
 					"without it Terraform deletes the network before it updates the Sandbox, and the API refuses. " +
-					"Up to 250 Mbit/s each way for one Sandbox, and up to 500 Mbit/s for all the Sandboxes on a network together. Several Sandboxes may have to share 250 Mbit/s. After a detach, new connections are refused and open ones are closed within about 10 seconds; if Phron cannot check an open connection, it can take up to 10 minutes. Ports 25 and 465 are closed towards a Private Network too, for TCP and UDP, whatever the policy; port 587 follows the policy. A Server cannot open a connection to the Sandbox. The Sandbox's egress policy applies: with `egress_default = \"deny\"`, allow the network's range with a `cidr` rule.",
+					"Up to 250 Mbit/s each way for one Sandbox, and up to 500 Mbit/s for all the Sandboxes on a network together. Several Sandboxes may have to share 250 Mbit/s. After a detach, new connections are refused and open ones are closed within about 10 seconds; if Phron cannot check an open connection, it can take up to 10 minutes. Ports 25 and 465 are closed towards a Private Network too, for TCP and UDP, whatever the policy; port 587 follows the policy. Connections into the Sandbox are refused until it accepts a port (`private_network_ports`). The Sandbox's egress policy applies: with `egress_default = \"deny\"`, allow the network's range with a `cidr` rule.",
 				Validators:    privateNetworkIDValidators(),
 				PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
 			},
@@ -226,6 +229,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		},
 	}
 	addNetworkAttributes(resp.Schema.Attributes)
+	addInboundAttributes(resp.Schema.Attributes)
 }
 
 func (r *sandboxResource) ConfigValidators(context.Context) []resource.ConfigValidator {
@@ -263,6 +267,12 @@ func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 	applyNetwork(m, sb)
 	m.PrivateNetworkIDs = attachedNetworks(sb)
 	m.GatewayAddresses = gatewayAddresses(sb)
+	m.NetworkAddresses = networkAddresses(sb)
+	m.Wake = types.BoolValue(sb.GetWakeOnPrivateNetworkConnection())
+	// Managed only when the configuration names them.
+	if !m.NetworkPorts.IsNull() {
+		m.NetworkPorts = acceptedPorts(m.NetworkPorts, sb)
+	}
 	m.ResumeRefusedBy = types.StringNull()
 	if sb.ResumeRefusedByFileSystemId != nil {
 		m.ResumeRefusedBy = types.StringValue(sb.GetResumeRefusedByFileSystemId())
@@ -365,6 +375,9 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 	// The name is set once the Sandbox runs; applyNetwork must not read it as absent before that.
 	name, auth := m.StableName, m.StableNameAuth
 	m.StableName, m.StableNameAuth = types.StringNull(), types.StringNull()
+	// The ports and the wake switch are set once the Sandbox runs too.
+	ports, wake := m.NetworkPorts, m.Wake
+	m.NetworkPorts = types.MapNull(portSetType)
 	var created *phronv1.Sandbox
 	err = retryUnavailable(ctx, func() error {
 		res, err := r.clients.Sandbox.CreateSandbox(ctx, connect.NewRequest(body))
@@ -386,7 +399,24 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 			applySandbox(&m, last)
 		}
 	} else {
-		applySandbox(&m, last)
+		if !wake.IsNull() && !wake.IsUnknown() && wake.ValueBool() != last.GetWakeOnPrivateNetworkConnection() {
+			if err := r.setWake(ctx, created.GetId(), wake.ValueBool()); err != nil {
+				addErr(&resp.Diagnostics, "Setting whether a connection wakes the Sandbox failed", err)
+			}
+		}
+		if !ports.IsNull() && !ports.IsUnknown() {
+			if err := r.setPorts(ctx, created.GetId(), ports, &resp.Diagnostics); err != nil {
+				addErr(&resp.Diagnostics, "Setting the Sandbox's accepted ports failed", err)
+			}
+			m.NetworkPorts = ports
+		}
+		if sb, err := getSandbox(ctx, r.clients, created.GetId()); err != nil {
+			addErr(&resp.Diagnostics, "Reading the Sandbox after setting it up failed", err)
+			applySandbox(&m, last)
+		} else {
+			last = sb
+			applySandbox(&m, last)
+		}
 		if !name.IsNull() {
 			m.StableName, m.StableNameAuth = name, auth
 			if err := r.setStableName(ctx, created.GetId(), &m); err != nil {
@@ -465,6 +495,10 @@ func (r *sandboxResource) Update(ctx context.Context, req resource.UpdateRequest
 		body.PausedRetentionSeconds = &v
 		changed = true
 	}
+	if !plan.Wake.IsUnknown() && !plan.Wake.Equal(prior.Wake) {
+		body.WakeOnPrivateNetworkConnection = plan.Wake.ValueBoolPointer()
+		changed = true
+	}
 	if changed {
 		if _, err := r.clients.Sandbox.SetSandboxTimeouts(ctx, connect.NewRequest(body)); err != nil {
 			addErr(&resp.Diagnostics, "Updating the Sandbox failed", err)
@@ -502,6 +536,18 @@ func (r *sandboxResource) Update(ctx context.Context, req resource.UpdateRequest
 		}
 		if err := r.setPrivateNetworks(ctx, prior.ID.ValueString(), wanted); err != nil {
 			addErr(&resp.Diagnostics, "Changing the Sandbox's Private Networks failed", err)
+			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
+			return
+		}
+	}
+	// After the networks: a port can be accepted only from an attached one. A detach closes its ports by itself.
+	if !plan.NetworkPorts.IsNull() && !plan.NetworkPorts.IsUnknown() &&
+		(!plan.NetworkPorts.Equal(prior.NetworkPorts) || !plan.PrivateNetworkIDs.Equal(prior.PrivateNetworkIDs)) {
+		err := r.setPorts(ctx, prior.ID.ValueString(), plan.NetworkPorts, &resp.Diagnostics)
+		if err != nil {
+			addErr(&resp.Diagnostics, "Changing the Sandbox's accepted ports failed", err)
+		}
+		if resp.Diagnostics.HasError() {
 			saveAfterFailedUpdate(ctx, &resp.State, prior, refreshWith(r.doRead), &resp.Diagnostics)
 			return
 		}

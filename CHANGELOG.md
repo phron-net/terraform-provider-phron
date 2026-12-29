@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.0
+
+- `phron_sandbox` takes `private_network_ports`: for each Private Network, by id, the TCP ports the Sandbox accepts connections on from the Servers and Sandboxes on it, at most 16. The new read-only `private_network_addresses` holds the Sandbox's IPv4 address on each. `wake_on_private_network_connection` says whether such a connection wakes a paused Sandbox. All change in place.
+- Requires `github.com/phron-net/api` v0.184.0.
+
 ## 0.58.0
 
 - `disk_gib` of a `code` Sandbox or template can be 2 GiB (it was 4 or more). Left out, it is still 4.

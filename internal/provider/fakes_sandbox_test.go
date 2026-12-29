@@ -97,6 +97,7 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 		TemplateId: m.GetTemplateId(), TemplateVersion: version, Size: size, Cpu: m.GetCpu(),
 		State: phronv1.SandboxState_SANDBOX_STATE_CREATING, StateReason: phronv1.SandboxStateReason_SANDBOX_STATE_REASON_NONE,
 		IdleTimeoutSeconds: idle, PausedRetentionSeconds: retention, CreatedAt: timestamppb.Now(),
+		WakeOnPrivateNetworkConnection: true,
 	}
 	if m.MaxLifetimeSeconds != nil {
 		v := m.GetMaxLifetimeSeconds()
@@ -168,6 +169,9 @@ func (f *fakeSandboxService) SetSandboxTimeouts(_ context.Context, req *connect.
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such Sandbox"))
 	}
 	m := req.Msg
+	if m.WakeOnPrivateNetworkConnection != nil {
+		sb.WakeOnPrivateNetworkConnection = m.GetWakeOnPrivateNetworkConnection()
+	}
 	if m.IdleTimeoutSeconds != nil {
 		sb.IdleTimeoutSeconds = m.GetIdleTimeoutSeconds()
 	}

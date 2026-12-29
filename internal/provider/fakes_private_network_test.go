@@ -85,8 +85,37 @@ func (f *fakeSandboxService) SetSandboxPrivateNetworks(_ context.Context, req *c
 	if err != nil {
 		return nil, err
 	}
+	// A network that stays keeps its accepted ports and its address.
+	for i, n := range networks {
+		for _, old := range sb.GetPrivateNetworks() {
+			if old.GetPrivateNetworkId() == n.GetPrivateNetworkId() {
+				networks[i] = old
+			}
+		}
+	}
 	sb.PrivateNetworks = networks
 	return connect.NewResponse(&phronv1.SetSandboxPrivateNetworksResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox)}), nil
+}
+
+func (f *fakeSandboxService) SetSandboxPrivateNetworkPorts(_ context.Context, req *connect.Request[phronv1.SetSandboxPrivateNetworkPortsRequest]) (*connect.Response[phronv1.SetSandboxPrivateNetworkPortsResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sb, ok := f.sandboxes[req.Msg.GetSandboxId()]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such Sandbox"))
+	}
+	for _, n := range sb.GetPrivateNetworks() {
+		if n.GetPrivateNetworkId() != req.Msg.GetPrivateNetworkId() {
+			continue
+		}
+		n.AcceptedPorts = req.Msg.GetPorts()
+		n.Ipv4Address = ""
+		if len(n.AcceptedPorts) > 0 {
+			n.Ipv4Address = "10.0.0.9"
+		}
+		return connect.NewResponse(&phronv1.SetSandboxPrivateNetworkPortsResponse{Sandbox: proto.Clone(sb).(*phronv1.Sandbox)}), nil
+	}
+	return nil, connect.NewError(connect.CodeNotFound, errors.New("no such Private Network"))
 }
 
 // networksOf is the ids of the networks the Sandbox of this name is on.
