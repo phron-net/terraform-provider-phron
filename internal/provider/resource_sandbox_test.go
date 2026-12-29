@@ -129,6 +129,28 @@ func TestPlanApplySandboxSize(t *testing.T) {
 	)
 }
 
+// The tier is standard when it is left out, is sent when it is named, and a change of it replaces the Sandbox.
+func TestPlanApplySandboxTier(t *testing.T) {
+	fake := newFakeSandboxService()
+	tier := func(want string) resource.TestCheckFunc {
+		return resource.TestCheckResourceAttr(sandboxAddr, "cpu", want)
+	}
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{Config: sandboxConfig(""), Check: tier("standard")},
+		resource.TestStep{Config: sandboxConfig(`  cpu = "standard"`), PlanOnly: true},
+		resource.TestStep{
+			Config:           sandboxConfig(`  cpu = "performance"`),
+			ConfigPlanChecks: expectReplace(sandboxAddr),
+			Check:            tier("performance"),
+		},
+		resource.TestStep{Config: sandboxConfig(""), PlanOnly: true},
+		resource.TestStep{
+			Config:      sandboxConfig(`  cpu = "fastest"`),
+			ExpectError: regexp.MustCompile(`(?s)cpu.*performance`),
+		},
+	)
+}
+
 // A refusal of the create is shown as the API words it and leaves nothing in the state; a Sandbox that ends up
 // quarantined is an error and stays in the state, tainted, so the next apply replaces it.
 func TestPlanApplySandboxRefusedAndQuarantined(t *testing.T) {

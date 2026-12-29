@@ -56,6 +56,7 @@ type sandboxModel struct {
 	VCPUs                  types.Int64  `tfsdk:"vcpus"`
 	MemoryGiB              types.Int64  `tfsdk:"memory_gib"`
 	DiskGiB                types.Int64  `tfsdk:"disk_gib"`
+	CPU                    types.String `tfsdk:"cpu"`
 	IdleTimeoutSeconds     types.Int64  `tfsdk:"idle_timeout_seconds"`
 	MaxLifetimeSeconds     types.Int64  `tfsdk:"max_lifetime_seconds"`
 	PausedRetentionSeconds types.Int64  `tfsdk:"paused_retention_seconds"`
@@ -88,7 +89,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"pauses with its memory and processes kept, and is billed by the second while it runs. " +
 			"Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. " +
 			"A Sandbox can use your File Systems (`file_systems`) and reach the Servers on your Private Networks (`private_network_ids`). " +
-			"A Sandbox is fixed at creation in its template, template version, Location, Workspace and size (vCPUs, memory and disk): changing any of them replaces the Sandbox with a new one. " +
+			"A Sandbox is fixed at creation in its template, template version, Location, Workspace, size (vCPUs, memory and disk) and tier (`cpu`): changing any of them replaces the Sandbox with a new one. " +
 			"A new `code` Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 40 GiB for each vCPU; the whole disk is billed while it runs. " +
 			"Its timeouts, egress policy, stable name auth and Private Networks change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
 		Attributes: map[string]schema.Attribute{
@@ -146,6 +147,13 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Description:   "Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk, or the most the vCPUs allow when that is less. A `computer` Sandbox has the disk its size includes, or a larger one set here (up to 33 GiB for each vCPU, at most 160 GiB); only the GiB above the included disk are billed. Changing it replaces the Sandbox.",
 				Validators:    []validator.Int64{int64validator.AtLeast(4), int64validator.AlsoRequires(path.MatchRoot("vcpus"), path.MatchRoot("memory_gib"))},
 				PlanModifiers: replaceKeepInt,
+			},
+			"cpu": schema.StringAttribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "The tier of the processor the Sandbox runs on: `standard`, or `performance` for faster processors at their own price. `performance` is offered for a Sandbox from a `computer` template, in Germany; the API refuses it elsewhere. Left out, it is `standard`. Changing it replaces the Sandbox.",
+				Validators:    []validator.String{stringvalidator.OneOf("standard", "performance")},
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()},
 			},
 			"idle_timeout_seconds": schema.Int64Attribute{
 				Optional:      true,
@@ -242,6 +250,7 @@ func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 	m.VCPUs = types.Int64Value(int64(sb.GetSize().GetVcpus()))
 	m.MemoryGiB = types.Int64Value(int64(sb.GetSize().GetMemoryGib()))
 	m.DiskGiB = types.Int64Value(int64(sb.GetSize().GetDiskGib()))
+	m.CPU = types.StringValue(sandboxTier(sb.GetCpu()))
 	m.IdleTimeoutSeconds = types.Int64Value(int64(sb.GetIdleTimeoutSeconds()))
 	m.MaxLifetimeSeconds = types.Int64Null()
 	if sb.MaxLifetimeSeconds != nil {
@@ -265,6 +274,14 @@ func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 			m.FileSystems = set
 		}
 	}
+}
+
+// sandboxTier is the word of a tier; an answer that names none is standard.
+func sandboxTier(cpu phronv1.SandboxCpu) string {
+	if cpu == phronv1.SandboxCpu_SANDBOX_CPU_PERFORMANCE {
+		return "performance"
+	}
+	return "standard"
 }
 
 func getSandbox(ctx context.Context, c *Clients, id string) (*phronv1.Sandbox, error) {
@@ -317,6 +334,9 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 			v := int32(m.DiskGiB.ValueInt64())
 			body.Size.DiskGib = &v
 		}
+	}
+	if m.CPU.ValueString() == "performance" {
+		body.Cpu = phronv1.SandboxCpu_SANDBOX_CPU_PERFORMANCE
 	}
 	if !m.IdleTimeoutSeconds.IsNull() && !m.IdleTimeoutSeconds.IsUnknown() {
 		v := int32(m.IdleTimeoutSeconds.ValueInt64())

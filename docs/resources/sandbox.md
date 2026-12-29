@@ -3,12 +3,12 @@
 page_title: "phron_sandbox Resource - phron"
 subcategory: ""
 description: |-
-  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (file_systems) and reach the Servers on your Private Networks (private_network_ids). A Sandbox is fixed at creation in its template, template version, Location, Workspace and size (vCPUs, memory and disk): changing any of them replaces the Sandbox with a new one. A new code Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 40 GiB for each vCPU; the whole disk is billed while it runs. Its timeouts, egress policy, stable name auth and Private Networks change in place. The state attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
+  A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (file_systems) and reach the Servers on your Private Networks (private_network_ids). A Sandbox is fixed at creation in its template, template version, Location, Workspace, size (vCPUs, memory and disk) and tier (`cpu`): changing any of them replaces the Sandbox with a new one. A new code Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 40 GiB for each vCPU; the whole disk is billed while it runs. Its timeouts, egress policy, stable name auth and Private Networks change in place. The state attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
 ---
 
 # phron_sandbox (Resource)
 
-A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (`file_systems`) and reach the Servers on your Private Networks (`private_network_ids`). A Sandbox is fixed at creation in its template, template version, Location, Workspace and size (vCPUs, memory and disk): changing any of them replaces the Sandbox with a new one. A new `code` Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 40 GiB for each vCPU; the whole disk is billed while it runs. Its timeouts, egress policy, stable name auth and Private Networks change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
+A Phron Sandbox: an isolated Linux environment that starts from a Sandbox Template, serves its ports at preview URLs, pauses with its memory and processes kept, and is billed by the second while it runs. Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. A Sandbox can use your File Systems (`file_systems`) and reach the Servers on your Private Networks (`private_network_ids`). A Sandbox is fixed at creation in its template, template version, Location, Workspace, size (vCPUs, memory and disk) and tier (`cpu`): changing any of them replaces the Sandbox with a new one. A new `code` Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 4 to 40 GiB for each vCPU; the whole disk is billed while it runs. Its timeouts, egress policy, stable name auth and Private Networks change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.
 
 ## Example Usage
 
@@ -27,6 +27,9 @@ resource "phron_sandbox" "agent" {
   disk_gib             = 20
   idle_timeout_seconds = 900
   max_lifetime_seconds = 86400
+
+  # With a computer template, in Germany: faster processors, at their own price.
+  # cpu = "performance"
 
   # A File System of the same Workspace and Location; every Sandbox that names it sees the same files.
   # file_systems = [{ file_system_id = phron_file_system.shared.id, path = "/shared" }]
@@ -49,6 +52,7 @@ resource "phron_sandbox" "agent" {
 
 ### Optional
 
+- `cpu` (String) The tier of the processor the Sandbox runs on: `standard`, or `performance` for faster processors at their own price. `performance` is offered for a Sandbox from a `computer` template, in Germany; the API refuses it elsewhere. Left out, it is `standard`. Changing it replaces the Sandbox.
 - `disk_gib` (Number) Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk, or the most the vCPUs allow when that is less. A `computer` Sandbox has the disk its size includes, or a larger one set here (up to 33 GiB for each vCPU, at most 160 GiB); only the GiB above the included disk are billed. Changing it replaces the Sandbox.
 - `egress_default` (String) What the Sandbox's outgoing connections do when no rule of `egress_rules` matches: `allow` or `deny`. Left out, the Sandbox keeps its template's egress policy. Changed in place; removing it replaces the Sandbox. Private address ranges, Phron's own networks and mail ports 25 and 465 are closed whatever the policy says. The one exception is the address ranges of the Private Networks in `private_network_ids`: there the rules that name addresses or no destination apply and a `domain` rule does not; ports 25 and 465 stay closed there too.
 - `egress_rules` (Attributes List) Egress rules: the most specific rule that matches a connection decides it, and between equally specific ones a `deny` wins; their order means nothing. At most 100. Needs `egress_default`. Changed in place. (see [below for nested schema](#nestedatt--egress_rules))

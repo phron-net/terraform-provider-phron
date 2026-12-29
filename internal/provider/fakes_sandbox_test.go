@@ -94,7 +94,7 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 	}
 	sb := &phronv1.Sandbox{
 		Id: fmt.Sprintf("sb-%d", f.next), Name: m.GetName(), WorkspaceId: workspace, Location: m.GetLocation(),
-		TemplateId: m.GetTemplateId(), TemplateVersion: version, Size: size,
+		TemplateId: m.GetTemplateId(), TemplateVersion: version, Size: size, Cpu: m.GetCpu(),
 		State: phronv1.SandboxState_SANDBOX_STATE_CREATING, StateReason: phronv1.SandboxStateReason_SANDBOX_STATE_REASON_NONE,
 		IdleTimeoutSeconds: idle, PausedRetentionSeconds: retention, CreatedAt: timestamppb.Now(),
 	}

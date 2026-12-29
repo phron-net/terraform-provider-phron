@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.57.0
+
+- `phron_sandbox` takes `cpu`: `performance` runs a Sandbox from a `computer` template on the Performance tier, which has faster processors and its own price, in Germany. Left out, it is `standard`, and the attribute reports the tier. Changing it replaces the Sandbox.
+- Requires `github.com/phron-net/api` v0.180.0.
+
 ## 0.56.0
 
 - `phron_sandbox` takes `private_network_ids`, the Private Networks whose Servers it reaches, at most 4. It changes in place, on a running and on a paused Sandbox. Left out, the Sandbox has its template's; `[]` is none, and removing the argument leaves what is attached. The new read-only `private_network_gateway_addresses` holds, for each network, the addresses a Server's firewall must allow.
