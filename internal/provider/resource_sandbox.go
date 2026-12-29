@@ -150,7 +150,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"disk_gib": schema.Int64Attribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk, or the most the vCPUs allow when that is less. A `computer` Sandbox has the disk its size includes, or a larger one set here (up to 33 GiB for each vCPU, at most 160 GiB); only the GiB above the included disk are billed. Changing it replaces the Sandbox.",
+				Description:   "Disk in GiB: what the Sandbox may write. Set it only together with `vcpus` and `memory_gib`; left out, it is the template's disk, or the most the vCPUs allow when that is less. A `computer` Sandbox has the disk its size includes, or a larger one set here (up to 33 GiB for each vCPU, at most 240 GiB); only the GiB above the included disk are billed. Changing it replaces the Sandbox.",
 				Validators:    []validator.Int64{int64validator.AtLeast(2), int64validator.AlsoRequires(path.MatchRoot("vcpus"), path.MatchRoot("memory_gib"))},
 				PlanModifiers: replaceKeepInt,
 			},
