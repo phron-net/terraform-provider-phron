@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.61.0
+
+- `phron_sandbox` has three new read-only attributes about an unexpected stop, for 7 days after it: `stopped_unexpectedly_at`, `files_as_of` when its files are older than that stop, and `files_may_be_missing` when some of the latest changes may be gone.
+- Requires `github.com/phron-net/api` v0.188.0.
+
 ## 0.60.0
 
 - A `code` `phron_sandbox` or `phron_sandbox_template` can have 24 vCPUs, with 48, 72 or 96 GiB of memory.

@@ -63,6 +63,9 @@ type sandboxModel struct {
 	State                  types.String `tfsdk:"state"`
 	StateReason            types.String `tfsdk:"state_reason"`
 	CreatedAt              types.String `tfsdk:"created_at"`
+	StoppedUnexpectedlyAt  types.String `tfsdk:"stopped_unexpectedly_at"`
+	FilesAsOf              types.String `tfsdk:"files_as_of"`
+	FilesMayBeMissing      types.Bool   `tfsdk:"files_may_be_missing"`
 	EgressDefault          types.String `tfsdk:"egress_default"`
 	EgressRules            types.List   `tfsdk:"egress_rules"`
 	StableName             types.String `tfsdk:"stable_name"`
@@ -221,6 +224,18 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Computed:    true,
 				Description: "The attached Shared File System that kept the last resume from running, while `state_reason` is `resume_failed` for that cause.",
 			},
+			"stopped_unexpectedly_at": schema.StringAttribute{
+				Computed:    true,
+				Description: "When the Sandbox last stopped unexpectedly, RFC 3339, for 7 days after the stop, also once it runs again. What ran in its memory since its last saved state is gone.",
+			},
+			"files_as_of": schema.StringAttribute{
+				Computed:    true,
+				Description: "Set with `stopped_unexpectedly_at` when the Sandbox's files are older than that stop, RFC 3339: its files are as they were at this time, and later changes to them are lost. Null when the files were kept, and when `files_may_be_missing` is true.",
+			},
+			"files_may_be_missing": schema.BoolAttribute{
+				Computed:    true,
+				Description: "True when some of the latest changes to the files may be missing after that stop, and from which time is not known: check the files.",
+			},
 			"created_at": schema.StringAttribute{
 				Computed:      true,
 				Description:   "When the Sandbox was created, RFC 3339.",
@@ -264,6 +279,14 @@ func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 	m.State = types.StringValue(enumWord("SANDBOX_STATE_", sb.GetState().String()))
 	m.StateReason = types.StringValue(enumWord("SANDBOX_STATE_REASON_", sb.GetStateReason().String()))
 	m.CreatedAt = types.StringValue(rfc3339(sb.GetCreatedAt()))
+	m.StoppedUnexpectedlyAt, m.FilesAsOf = types.StringNull(), types.StringNull()
+	m.FilesMayBeMissing = types.BoolValue(sb.GetFilesMayBeMissing())
+	if at := sb.GetStoppedUnexpectedlyAt(); at != nil {
+		m.StoppedUnexpectedlyAt = types.StringValue(rfc3339(at))
+	}
+	if at := sb.GetFilesAsOf(); at != nil {
+		m.FilesAsOf = types.StringValue(rfc3339(at))
+	}
 	applyNetwork(m, sb)
 	m.PrivateNetworkIDs = attachedNetworks(sb)
 	m.GatewayAddresses = gatewayAddresses(sb)

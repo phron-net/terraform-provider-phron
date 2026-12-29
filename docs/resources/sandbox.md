@@ -78,6 +78,8 @@ resource "phron_sandbox" "agent" {
 ### Read-Only
 
 - `created_at` (String) When the Sandbox was created, RFC 3339.
+- `files_as_of` (String) Set with `stopped_unexpectedly_at` when the Sandbox's files are older than that stop, RFC 3339: its files are as they were at this time, and later changes to them are lost. Null when the files were kept, and when `files_may_be_missing` is true.
+- `files_may_be_missing` (Boolean) True when some of the latest changes to the files may be missing after that stop, and from which time is not known: check the files.
 - `id` (String) The Sandbox id.
 - `private_network_addresses` (Map of String) For each Private Network the Sandbox accepts ports from, by its id, the Sandbox's IPv4 address there. It stays the same over a pause and a resume.
 - `private_network_gateway_addresses` (Map of Set of String) For each attached Private Network, by its id, the addresses the Sandbox's connections reach a Server from: two IPv4 addresses, and two IPv6 ones too when the network has an IPv6 range. A firewall inside a Server must allow all of them. They are the same for every Sandbox on the network and stay for as long as the network exists.
@@ -86,6 +88,7 @@ resource "phron_sandbox" "agent" {
 - `stable_name_url` (String) The stable name's address.
 - `state` (String) `creating`, `running`, `paused`, `quarantined`, `deleting` or `deleted`, as the API reports it when the Sandbox is read. A Sandbox pauses when it is idle, so this changes outside Terraform.
 - `state_reason` (String) Why the Sandbox is in its state, in a word the API gives: `none` (creating or running, or paused while a resume is under way), `requested` (you paused or deleted it), `idle_timeout`, `balance_used_up`, `location_full`, `phron` (Phron paused it), `lifetime_ended`, `retention_ended`, `start_failed`, `account_closed`, `under_review`, `interrupted` (a failure on Phron's side stopped it), `stopped` (it stopped unexpectedly: files saved to disk are kept, unsaved changes and what ran in memory are gone; resume it to continue), `balance_stopped`, `suspended` (the Organization is suspended), `unavailable` (Sandboxes are not available for your account at present), `resume_failed` (a resume could not run: it stays paused and keeps its files), `files_lost` (Phron could not bring back its files: it does not start until you start it afresh or delete it), `saved_state_too_old` (its saved state is from before a time Phron no longer restores from: delete it and create a new one) or `saved_state_unchecked` (it cannot be resumed or forked at the moment: contact support). A reason this version of the provider does not know reads as `unspecified`.
+- `stopped_unexpectedly_at` (String) When the Sandbox last stopped unexpectedly, RFC 3339, for 7 days after the stop, also once it runs again. What ran in its memory since its last saved state is gone.
 
 <a id="nestedatt--egress_rules"></a>
 ### Nested Schema for `egress_rules`

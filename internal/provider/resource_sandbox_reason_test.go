@@ -4,11 +4,13 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // Every state reason of the API contract has a word the provider reports, and the description of
@@ -49,5 +51,28 @@ func TestSandboxResumeRefusedByFileSystem(t *testing.T) {
 	applySandbox(&m, &phronv1.Sandbox{})
 	if !m.ResumeRefusedBy.IsNull() {
 		t.Fatalf("got %s, want null", m.ResumeRefusedBy)
+	}
+}
+
+// An unexpected stop is reported with the age of the files when they are older than it, and both are null without one.
+func TestSandboxUnexpectedStop(t *testing.T) {
+	m := sandboxModel{FileSystems: types.SetNull(fileSystemType)}
+	at := timestamppb.New(time.Date(2026, 12, 29, 11, 33, 11, 0, time.UTC))
+	older := timestamppb.New(time.Date(2026, 12, 29, 11, 17, 18, 0, time.UTC))
+	applySandbox(&m, &phronv1.Sandbox{StoppedUnexpectedlyAt: at, FilesAsOf: older})
+	if m.StoppedUnexpectedlyAt.ValueString() != "2026-12-29T11:33:11Z" || m.FilesAsOf.ValueString() != "2026-12-29T11:17:18Z" {
+		t.Fatalf("got %s, %s", m.StoppedUnexpectedlyAt, m.FilesAsOf)
+	}
+	applySandbox(&m, &phronv1.Sandbox{StoppedUnexpectedlyAt: at, FilesMayBeMissing: true})
+	if !m.FilesMayBeMissing.ValueBool() || !m.FilesAsOf.IsNull() {
+		t.Fatalf("got %s, %s", m.FilesMayBeMissing, m.FilesAsOf)
+	}
+	applySandbox(&m, &phronv1.Sandbox{StoppedUnexpectedlyAt: at})
+	if m.FilesMayBeMissing.ValueBool() || !m.FilesAsOf.IsNull() {
+		t.Fatalf("files kept read as %s, want null", m.FilesAsOf)
+	}
+	applySandbox(&m, &phronv1.Sandbox{})
+	if !m.StoppedUnexpectedlyAt.IsNull() {
+		t.Fatalf("got %s, want null", m.StoppedUnexpectedlyAt)
 	}
 }
