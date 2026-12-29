@@ -130,10 +130,6 @@ github.com/mitchellh/reflectwalk v1.0.2 h1:G2LzWKi524PWgd3mLHV8Y5k7s6XUvT0Gef6zx
 github.com/mitchellh/reflectwalk v1.0.2/go.mod h1:mSTlrgnPZtwu0c4WaC2kGObEpuNDbx0jmZXqmk4esnw=
 github.com/oklog/run v1.2.0 h1:O8x3yXwah4A73hJdlrwo/2X6J62gE5qTMusH0dvz60E=
 github.com/oklog/run v1.2.0/go.mod h1:mgDbKRSwPhJfesJ4PntqFUbKQRZ50NgmZTSPlFA0YFk=
-github.com/phron-net/api v0.184.0 h1:1pYqooFR3J4e4pK97Ssy1Z/i0vhfaMux5XijStDPgX8=
-github.com/phron-net/api v0.184.0/go.mod h1:GHKChv3KMTmRXu3VnBvNIUWz9R9Lp9UORrHvNWI6Ol4=
-github.com/phron-net/api v0.187.0 h1:HM1lWMre3uIuLBhcR1momxgIVBv2BQw6d/uoC7YrAdQ=
-github.com/phron-net/api v0.187.0/go.mod h1:GHKChv3KMTmRXu3VnBvNIUWz9R9Lp9UORrHvNWI6Ol4=
 github.com/phron-net/api v0.188.0 h1:KRD9xlww7RuWjN9ad1qSWZq//yPLLTJkLDnr0aoFFoA=
 github.com/phron-net/api v0.188.0/go.mod h1:GHKChv3KMTmRXu3VnBvNIUWz9R9Lp9UORrHvNWI6Ol4=
 github.com/pjbgf/sha1cd v0.7.0 h1:ZRNPKHj+gfkLBf0KJv/p1Hmz+7bqCT5o311YX0nq+DA=
