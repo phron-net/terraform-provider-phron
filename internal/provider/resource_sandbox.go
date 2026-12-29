@@ -93,7 +93,7 @@ func (r *sandboxResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"Creating it waits until it is running; destroying it deletes it and its state for good and waits until it is gone. " +
 			"A Sandbox can use your Shared File Systems (`file_systems`) and reach the Servers on your Private Networks (`private_network_ids`), which can also connect into it (`private_network_ports`). " +
 			"A Sandbox is fixed at creation in its template, template version, Location, Workspace, size (vCPUs, memory and disk) and tier (`cpu`): changing any of them replaces the Sandbox with a new one. " +
-			"A new `code` Sandbox has 1, 2, 4, 8 or 16 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 2 to 40 GiB for each vCPU; the whole disk is billed while it runs. " +
+			"A new `code` Sandbox has 1, 2, 4, 8, 16 or 24 vCPUs with 2, 3 or 4 GiB of memory for each, and a disk of 2 to 40 GiB for each vCPU, at most 640 GiB; the whole disk is billed while it runs. " +
 			"Its timeouts, egress policy, stable name auth, Private Networks and accepted ports change in place. The `state` attribute follows the Sandbox as it pauses and resumes by itself; a paused Sandbox is not a difference to apply.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
