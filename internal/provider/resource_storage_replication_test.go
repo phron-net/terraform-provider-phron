@@ -83,6 +83,26 @@ func TestStorageReplicationRule(t *testing.T) {
 	}
 }
 
+func TestStorageReplicationRuleOfDedicatedStorage(t *testing.T) {
+	ctx := context.Background()
+	fake := &fakeReplicationService{fakeStorageService: newFakeStorageService()}
+	r := &storageReplicationRuleResource{clients: newTestClients(t, nil, fake)}
+	m := &storageReplicationRuleModel{
+		SourceBucket: types.StringValue("data"), DestinationBucket: types.StringValue("data"), DestDedicated: types.StringValue("hive-1"),
+		KeyPrefix: types.StringValue(""), ReplicateDeletes: types.BoolValue(false), Paused: types.BoolValue(false),
+	}
+	if created, err := r.doCreate(ctx, m); err != nil || !created {
+		t.Fatalf("create: created=%v err=%v", created, err)
+	}
+	if got := fake.rule.GetDestination().GetDedicatedHiveId(); got != "hive-1" || fake.rule.GetSource().GetDedicatedHiveId() != "" {
+		t.Fatalf("the dedicated storage must be sent for its own side only: %v", fake.rule)
+	}
+	imported := &storageReplicationRuleModel{ID: m.ID}
+	if gone, err := r.doRead(ctx, imported); err != nil || gone || imported.DestDedicated.ValueString() != "hive-1" || !imported.SourceDedicated.IsNull() {
+		t.Fatalf("read after import: gone=%v err=%v %+v", gone, err, imported)
+	}
+}
+
 func TestStorageLocationReplication(t *testing.T) {
 	ctx := context.Background()
 	fake := &fakeReplicationService{fakeStorageService: newFakeStorageService()}

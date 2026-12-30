@@ -37,7 +37,9 @@ type storageReplicationRuleModel struct {
 	ID                types.String `tfsdk:"id"`
 	WorkspaceID       types.String `tfsdk:"workspace_id"`
 	SourceBucket      types.String `tfsdk:"source_bucket"`
+	SourceDedicated   types.String `tfsdk:"source_dedicated_storage_id"`
 	DestinationBucket types.String `tfsdk:"destination_bucket"`
+	DestDedicated     types.String `tfsdk:"destination_dedicated_storage_id"`
 	KeyPrefix         types.String `tfsdk:"key_prefix"`
 	ReplicateDeletes  types.Bool   `tfsdk:"replicate_deletes"`
 	Paused            types.Bool   `tfsdk:"paused"`
@@ -68,13 +70,23 @@ func replicationWorkspace() schema.StringAttribute {
 func (r *storageReplicationRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "Copies one bucket into another bucket of the same Workspace, in another location or the same one: every new object, and the objects that are already there. Versioning is turned on for both buckets and stays on. The copy is billed as stored data; copying is free. A bucket can have at most 2 rules. Shared storage only. Destroying the resource stops the copying; both buckets and everything in them stay.",
+		Description: "Copies one bucket into another bucket of the same Workspace, in another location or the same one: every new object, and the objects that are already there. Versioning is turned on for both buckets and stays on. The copy is billed as stored data; copying is free. A bucket can have at most 2 rules. Each bucket is in shared storage or in a dedicated storage. Destroying the resource stops the copying; both buckets and everything in them stay.",
 		Attributes: map[string]schema.Attribute{
 			"id":           replicationID(),
 			"workspace_id": replicationWorkspace(),
 			"source_bucket": schema.StringAttribute{
 				Required:      true,
 				Description:   "The full name of the bucket to copy (phron_storage_bucket.full_name). Changing it replaces the resource.",
+				PlanModifiers: replace,
+			},
+			"source_dedicated_storage_id": schema.StringAttribute{
+				Optional:      true,
+				Description:   "The dedicated storage (phron_dedicated_storage.id) the source bucket is in. Unset: shared storage. Changing it replaces the resource.",
+				PlanModifiers: replace,
+			},
+			"destination_dedicated_storage_id": schema.StringAttribute{
+				Optional:      true,
+				Description:   "The dedicated storage (phron_dedicated_storage.id) the destination bucket is in. Unset: shared storage. Changing it replaces the resource.",
 				PlanModifiers: replace,
 			},
 			"destination_bucket": schema.StringAttribute{
@@ -117,7 +129,23 @@ func (r *storageReplicationRuleResource) Configure(_ context.Context, req resour
 	configureResource(req, resp, &r.clients)
 }
 
+// dedicatedStorage is the id as the state holds it: null for shared storage, unless the configuration says "".
+func dedicatedStorage(held types.String, id string) types.String {
+	if id == "" && held.ValueString() == "" {
+		if held.IsUnknown() {
+			return types.StringNull()
+		}
+		return held
+	}
+	if id == "" {
+		return types.StringNull()
+	}
+	return types.StringValue(id)
+}
+
 func (m *storageReplicationRuleModel) fill(rule *phronv1.StorageReplicationRule) {
+	m.SourceDedicated = dedicatedStorage(m.SourceDedicated, rule.GetSource().GetDedicatedHiveId())
+	m.DestDedicated = dedicatedStorage(m.DestDedicated, rule.GetDestination().GetDedicatedHiveId())
 	m.ID = types.StringValue(rule.GetId())
 	m.SourceBucket = types.StringValue(rule.GetSource().GetBucketName())
 	m.DestinationBucket = types.StringValue(rule.GetDestination().GetBucketName())
@@ -149,8 +177,8 @@ func (r *storageReplicationRuleResource) doUpdate(ctx context.Context, m *storag
 func (r *storageReplicationRuleResource) doCreate(ctx context.Context, m *storageReplicationRuleModel) (created bool, err error) {
 	res, err := r.clients.Storage.CreateStorageReplicationRule(ctx, connect.NewRequest(&phronv1.CreateStorageReplicationRuleRequest{
 		WorkspaceId:      m.WorkspaceID.ValueString(),
-		Source:           &phronv1.StorageBucketRef{BucketName: m.SourceBucket.ValueString()},
-		Destination:      &phronv1.StorageBucketRef{BucketName: m.DestinationBucket.ValueString()},
+		Source:           &phronv1.StorageBucketRef{BucketName: m.SourceBucket.ValueString(), DedicatedHiveId: m.SourceDedicated.ValueString()},
+		Destination:      &phronv1.StorageBucketRef{BucketName: m.DestinationBucket.ValueString(), DedicatedHiveId: m.DestDedicated.ValueString()},
 		KeyPrefix:        m.KeyPrefix.ValueString(),
 		ReplicateDeletes: m.ReplicateDeletes.ValueBool(),
 	}))

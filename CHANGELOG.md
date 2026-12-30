@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.64.0
+
+- `phron_storage_replication_rule` works with dedicated storage: `source_dedicated_storage_id` and `destination_dedicated_storage_id` name the dedicated storage a bucket is in. Left out, the bucket is in shared storage, as before.
+
 ## 0.63.0
 
 - New resource `phron_storage_replication_rule`: copies one bucket into another bucket of the same Workspace, in another location or the same one.
