@@ -3,12 +3,12 @@
 page_title: "phron_storage_replication_rule Resource - phron"
 subcategory: ""
 description: |-
-  Copies one bucket into another bucket of the same Workspace, in another location or the same one: every new object, and the objects that are already there. Versioning is turned on for both buckets and stays on. The copy is billed as stored data; copying is free. A bucket can have at most 2 rules. Shared storage only. Destroying the resource stops the copying; both buckets and everything in them stay.
+  Copies one bucket into another bucket of the same Workspace, in another location or the same one: every new object, and the objects that are already there. Versioning is turned on for both buckets and stays on. The copy is billed as stored data; copying is free. A bucket can have at most 2 rules. Each bucket is in shared storage or in a dedicated storage. Destroying the resource stops the copying; both buckets and everything in them stay.
 ---
 
 # phron_storage_replication_rule (Resource)
 
-Copies one bucket into another bucket of the same Workspace, in another location or the same one: every new object, and the objects that are already there. Versioning is turned on for both buckets and stays on. The copy is billed as stored data; copying is free. A bucket can have at most 2 rules. Shared storage only. Destroying the resource stops the copying; both buckets and everything in them stay.
+Copies one bucket into another bucket of the same Workspace, in another location or the same one: every new object, and the objects that are already there. Versioning is turned on for both buckets and stays on. The copy is billed as stored data; copying is free. A bucket can have at most 2 rules. Each bucket is in shared storage or in a dedicated storage. Destroying the resource stops the copying; both buckets and everything in them stay.
 
 ## Example Usage
 
@@ -29,9 +29,11 @@ resource "phron_storage_replication_rule" "logs" {
 
 ### Optional
 
+- `destination_dedicated_storage_id` (String) The dedicated storage (phron_dedicated_storage.id) the destination bucket is in. Unset: shared storage. Changing it replaces the resource.
 - `key_prefix` (String) Copy only objects whose key starts with this. Default: all objects. Changing it replaces the resource.
 - `paused` (Boolean) Pauses the copying (default false). What is written meanwhile is copied when it resumes.
 - `replicate_deletes` (Boolean) Whether deleting an object in the source also deletes it in the copy (default false). The copy keeps the object's older versions either way.
+- `source_dedicated_storage_id` (String) The dedicated storage (phron_dedicated_storage.id) the source bucket is in. Unset: shared storage. Changing it replaces the resource.
 - `workspace_id` (String) The Workspace. Empty means the Organization's default Workspace. Changing it replaces the resource.
 
 ### Read-Only
