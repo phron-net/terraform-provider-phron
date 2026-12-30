@@ -205,6 +205,8 @@ type serverQuoteModel struct {
 	Available                      types.Bool   `tfsdk:"available"`
 	UnavailableReason              types.String `tfsdk:"unavailable_reason"`
 	Problems                       types.List   `tfsdk:"problems"`
+	ExtraDiskGiB                   types.List   `tfsdk:"extra_disk_gib"`
+	ExtraDisksOffered              types.Bool   `tfsdk:"extra_disks_offered"`
 }
 
 func (d *serverQuoteDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -252,6 +254,8 @@ func (d *serverQuoteDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 			"uplink_hourly_price":  schema.StringAttribute{Computed: true, Description: "The uplink tier's part of hourly_price in the currency attribute: the 10gbps fee, which comes from the price list; \"0\" on 1gbps. 10gbps includes 4 TB of outbound traffic a month, 1gbps 1 TB."},
 			"uplink_10g_available": schema.BoolAttribute{Computed: true, Description: "Whether a Server of this size could be created now on the 10gbps uplink in the Location asked for, whatever uplink says; false when no location is given."},
 			"problems":             schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "Size rules the size breaks, as \"field: reason\"."},
+			"extra_disk_gib":       schema.ListAttribute{Optional: true, ElementType: types.Int64Type, Description: "Quote the Server with extra disks of these sizes in GiB (the extra_disk_gib argument of phron_server): hourly_price includes them, and available says whether there is room for them too."},
+			"extra_disks_offered":  schema.BoolAttribute{Computed: true, Description: "Whether a Server of this series and size can have extra disks."},
 		},
 	}
 }
@@ -288,6 +292,12 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 		os := m.OperatingSystemID.ValueString()
 		q.OperatingSystemId = &os
 	}
+	if !m.ExtraDiskGiB.IsNull() {
+		if q.ExtraDiskGib, err = gibsOf(ctx, m.ExtraDiskGiB); err != nil {
+			addErr(&resp.Diagnostics, "Quoting the Server failed", err)
+			return
+		}
+	}
 	res, err := d.clients.Server.QuoteServer(ctx, connect.NewRequest(q))
 	if err != nil {
 		addErr(&resp.Diagnostics, "Quoting the Server failed", err)
@@ -312,6 +322,7 @@ func (d *serverQuoteDataSource) Read(ctx context.Context, req datasource.ReadReq
 		problems = append(problems, types.StringValue(p.GetField()+": "+p.GetReason()))
 	}
 	m.Problems = types.ListValueMust(types.StringType, problems)
+	m.ExtraDisksOffered = types.BoolValue(out.GetExtraDisksOffered())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 

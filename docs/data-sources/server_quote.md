@@ -33,6 +33,7 @@ data "phron_server_quote" "web" {
 
 ### Optional
 
+- `extra_disk_gib` (List of Number) Quote the Server with extra disks of these sizes in GiB (the extra_disk_gib argument of phron_server): hourly_price includes them, and available says whether there is room for them too.
 - `location` (String) The Location id; when empty, available is false.
 - `operating_system_id` (String) Also check the size against this Operating System's minimum disk.
 - `own_prefix` (Boolean) Quote the Server with its own IPv6 /64 bought (the own_prefix argument of phron_server): hourly_price then includes own_prefix_hourly_price. A currency with no rate for an own /64 is answered in problems.
@@ -45,6 +46,7 @@ data "phron_server_quote" "web" {
 
 - `available` (Boolean) Whether a Server of this size can be created now in the Location.
 - `currency` (String) The ISO 4217 code the prices are in: the currency of the Wallet that pays for the Workspace.
+- `extra_disks_offered` (Boolean) Whether a Server of this series and size can have extra disks.
 - `hourly_price` (String) The hourly price as a decimal string in the currency attribute; empty when problems is not empty.
 - `id` (String) A description of the quoted size.
 - `own_prefix_coming_back` (Attributes) The own /64 that a Server with own_prefix = true would take back in the Location: the most recently released /64 of the Organization's pool there, which a plain purchase takes back free. Null while the pool is empty. Answered whatever own_prefix says. (see [below for nested schema](#nestedatt--own_prefix_coming_back))

@@ -12,6 +12,8 @@ resource "phron_server" "web" {
   # own_prefix = true # buy an own IPv6 /64 (billed hourly) instead of the free /120 block;
   #                   # changing it later changes the Server's address and restarts it
 
+  # series_code    = "A-MTS"
+  # extra_disk_gib = [500] # extra hard disks (A-MTS only), billed per GiB per hour, covered by no backup; set at creation (later: phron_server_disk)
   # uplink = "10gbps" # a 10 Gbps uplink for a fee on top of the price; with no 10 Gbit room the Server runs on 1gbps and the apply warns
   # scheduled_disk_backups = true # a daily disk backup of the disk, billed hourly while enrolled
   # ipv6_reverse_dns = "mail.example.com" # the PTR record of the Server's IPv6 address; set it to match the AAAA record you publish

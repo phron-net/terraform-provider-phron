@@ -218,6 +218,7 @@ func (p *phronProvider) Resources(_ context.Context) []func() resource.Resource 
 		NewFileSystemMountResource,
 		NewLoadBalancerResource,
 		NewServerBmcResource,
+		NewServerDiskResource,
 		NewWorkspaceResource,
 		NewSandboxResource,
 		NewSandboxTemplateResource,

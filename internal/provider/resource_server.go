@@ -86,6 +86,8 @@ type serverModel struct {
 	IPv4AddressIDs          types.List   `tfsdk:"ipv4_address_ids"`
 	DeleteIPv4Addresses     types.Bool   `tfsdk:"delete_ipv4_addresses"`
 	IPv4Addresses           types.List   `tfsdk:"ipv4_addresses"`
+	ExtraDiskGiB            types.List   `tfsdk:"extra_disk_gib"`
+	ExtraDisks              types.List   `tfsdk:"extra_disks"`
 }
 
 func (r *serverResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -280,6 +282,25 @@ func (r *serverResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Required:    true,
 				Description: "Disk in GiB.",
 			},
+			"extra_disk_gib": schema.ListAttribute{
+				Optional:    true,
+				ElementType: types.Int64Type,
+				Validators: []validator.List{
+					listvalidator.SizeAtMost(maxExtraDisks),
+					listvalidator.ValueInt64sAre(int64validator.Between(minExtraDiskGiB, maxExtraDiskGiB)),
+				},
+				Description: "Extra hard disks to create the Server with, one per entry, of this size in GiB: 10 to 10240 each, at most 8. Offered for A-MTS Servers only (series_code = \"A-MTS\"); I-SPR and A-RPH Servers refuse them. They are blank disks, billed per GiB per hour, and no backup covers them; see the phron_server_disk resource. " +
+					"Set at creation only: a change that would add or resize a disk on an existing Server is refused when the plan is made, and never replaces the Server. To add a disk to an existing Server, use phron_server_disk. Removing the argument deletes no disk: destroying the Server deletes them.",
+			},
+			"extra_disks": schema.ListNestedAttribute{
+				Computed:    true,
+				Description: "The disks of the Server beside its first one, oldest first, those of phron_server_disk resources included.",
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"id":     schema.StringAttribute{Computed: true, Description: "The disk's id."},
+					"gib":    schema.Int64Attribute{Computed: true, Description: "Its size in GiB."},
+					"serial": schema.StringAttribute{Computed: true, Description: "Its serial: in Linux the disk is /dev/disk/by-id/virtio-<serial>."},
+				}},
+			},
 			"commitment": schema.Int64Attribute{
 				Optional:   true,
 				Validators: []validator.Int64{int64validator.OneOf(18, 24)},
@@ -361,6 +382,9 @@ func (r *serverResource) ValidateConfig(ctx context.Context, req resource.Valida
 				"A Lite Server is sold on an 18-month commitment only: set commitment to 18.")
 		}
 	}
+	if strings.EqualFold(m.Tier.ValueString(), "lite") && len(m.ExtraDiskGiB.Elements()) > 0 {
+		resp.Diagnostics.AddAttributeError(path.Root("extra_disk_gib"), "No extra disks on a Lite Server", "A Lite Server takes no extra disks: remove extra_disk_gib or set another tier.")
+	}
 	if m.OperatingSystemID.IsUnknown() || m.CustomOSID.IsUnknown() || m.InstallMediaIDs.IsUnknown() {
 		return
 	}
@@ -438,6 +462,7 @@ func (r *serverResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	planCommitmentChange(&resp.Diagnostics, &plan, &prior)
 	planIPv4Count(&resp.Diagnostics, &plan, &prior)
 	planIPv4AddressIDs(&resp.Diagnostics, &plan, &prior)
+	planExtraDisks(ctx, &resp.Diagnostics, &plan, &prior)
 	if !resp.Diagnostics.HasError() {
 		r.planLiteResize(ctx, &resp.Diagnostics, &plan, &prior)
 	}
@@ -526,6 +551,7 @@ func applyServer(ctx context.Context, m *serverModel, s *phronv1.Server, full bo
 		m.SeriesCode = types.StringValue("")
 	}
 	m.IPv4Addresses = ipv4AddressAddresses(s.GetIpv4Addresses())
+	m.ExtraDisks = extraDisksValue(s.GetExtraDisks())
 	if !full {
 		return
 	}
@@ -653,6 +679,12 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 	if err != nil {
 		return err
 	}
+	var extraDisks []int32
+	if !m.ExtraDiskGiB.IsNull() && !m.ExtraDiskGiB.IsUnknown() {
+		if extraDisks, err = gibsOf(ctx, m.ExtraDiskGiB); err != nil {
+			return err
+		}
+	}
 	var choice *phronv1.ServerCommitmentChoice
 	boughtWithCommitment := !m.Commitment.IsNull() && !m.Commitment.IsUnknown()
 	if boughtWithCommitment {
@@ -681,6 +713,7 @@ func (r *serverResource) doCreate(ctx context.Context, m *serverModel, diags *di
 		Commitment:              choice,
 		NewIpv4Addresses:        int32(m.NewIPv4Addresses.ValueInt64()),
 		Ipv4AddressIds:          held,
+		ExtraDiskGib:            extraDisks,
 	}
 	if !m.TPM.IsNull() && !m.TPM.IsUnknown() {
 		tpm := m.TPM.ValueBool()
