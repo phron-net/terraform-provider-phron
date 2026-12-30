@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.63.0
+
+- New resource `phron_storage_replication_rule`: copies one bucket into another bucket of the same Workspace, in another location or the same one.
+- New resource `phron_storage_location_replication`: copies every bucket of one location into another, and every bucket made there later.
+- Requires `github.com/phron-net/api` v0.196.0.
+
 ## 0.62.0
 
 - A Performance Devbox (`cpu = "performance"`) can have 24 vCPUs, with 48, 72 or 96 GiB of memory.

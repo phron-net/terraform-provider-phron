@@ -212,6 +212,8 @@ func (p *phronProvider) Resources(_ context.Context) []func() resource.Resource 
 		NewStorageBucketResource,
 		NewStorageBucketLimitResource,
 		NewStorageKeyResource,
+		NewStorageLocationReplicationResource,
+		NewStorageReplicationRuleResource,
 		NewDedicatedStorageResource,
 		NewDedicatedStorageBlocksResource,
 		NewFileSystemResource,

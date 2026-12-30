@@ -48,6 +48,8 @@ terraform init && terraform apply
 | `phron_sandbox_template` | A Sandbox Template: the OCI image or Dockerfile Sandboxes start from, with their class, size (vCPUs, memory and disk) and idle timeout. Creating it waits until its first version is published; changing `image` or `dockerfile` publishes a new version in place. |
 | `phron_storage_bucket` | An S3-compatible bucket, optionally with Object Lock and a size limit. |
 | `phron_storage_bucket_limit` | The size limit of an existing bucket (use instead of `limit_bytes` on the bucket, not together). |
+| `phron_storage_replication_rule` | One bucket copied into another, in another location or the same one. |
+| `phron_storage_location_replication` | Every bucket of a location, those made later included, copied to another. |
 | `phron_storage_key` | A Storage Access Key. |
 | `phron_dedicated_storage` | Dedicated Object Storage: the Organization's own storage in one Location, with its own endpoint. Bought in blocks: a monthly fee with no storage in it, and the reserved bytes of the blocks billed whether they are filled or not. |
 | `phron_dedicated_storage_blocks` | A purchase of more blocks for an existing dedicated storage (it never grows by itself). A bought block cannot be returned: destroying the resource only forgets the purchase. |
