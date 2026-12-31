@@ -481,6 +481,10 @@ func TestServerReplaceAttributesMatchTheSchema(t *testing.T) {
 			for _, pm := range a.MapPlanModifiers() {
 				descs = append(descs, pm.Description(ctx))
 			}
+		case schema.ListNestedAttribute:
+			for _, pm := range a.ListPlanModifiers() {
+				descs = append(descs, pm.Description(ctx))
+			}
 		default:
 			t.Fatalf("attribute %s has the type %T: teach this test to read its plan modifiers", name, a)
 		}
