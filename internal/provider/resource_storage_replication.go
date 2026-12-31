@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -12,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
@@ -298,6 +300,8 @@ type storageLocationReplicationModel struct {
 	WorkspaceID         types.String `tfsdk:"workspace_id"`
 	SourceLocation      types.String `tfsdk:"source_location"`
 	DestinationLocation types.String `tfsdk:"destination_location"`
+	SourceDedicated     types.String `tfsdk:"source_dedicated_storage_id"`
+	DestDedicated       types.String `tfsdk:"destination_dedicated_storage_id"`
 	ReplicateDeletes    types.Bool   `tfsdk:"replicate_deletes"`
 	UncoveredBuckets    types.Int64  `tfsdk:"uncovered_buckets"`
 	UncoveredReason     types.String `tfsdk:"uncovered_reason"`
@@ -309,19 +313,35 @@ func (r *storageLocationReplicationResource) Metadata(_ context.Context, req res
 
 func (r *storageLocationReplicationResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
+	// Phron answers the location of a dedicated storage, so the location is computed where it is not set.
+	location := []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplaceIfConfigured()}
 	resp.Schema = schema.Schema{
-		Description: "Copies every bucket of the Workspace's shared storage in one location to another: each bucket gets a replication rule into a bucket of the same name there, and so does every bucket made later, within minutes. The terms of phron_storage_replication_rule hold for each rule. Destroying the resource stops the copying; every copy stays.",
+		Description: "Copies every bucket of one storage to another: the Workspace's shared storage in a location, or a dedicated storage. Each bucket gets a replication rule into a bucket of the same name there, and so does every bucket made later, within minutes. The terms of phron_storage_replication_rule hold for each rule. Destroying the resource stops the copying; every copy stays.",
 		Attributes: map[string]schema.Attribute{
 			"id":           replicationID(),
 			"workspace_id": replicationWorkspace(),
 			"source_location": schema.StringAttribute{
-				Required:      true,
-				Description:   "The location id (fsn1 or hel1) whose buckets are copied. Changing it replaces the resource.",
-				PlanModifiers: replace,
+				Optional:      true,
+				Computed:      true,
+				Description:   "The location id (fsn1 or hel1) of the shared storage whose buckets are copied. Set either this or source_dedicated_storage_id. Changing it replaces the resource.",
+				Validators:    []validator.String{stringvalidator.ExactlyOneOf(path.MatchRoot("source_dedicated_storage_id"))},
+				PlanModifiers: location,
 			},
 			"destination_location": schema.StringAttribute{
-				Required:      true,
-				Description:   "The location id the copies go to. Storage is created there when the Workspace has none. Changing it replaces the resource.",
+				Optional:      true,
+				Computed:      true,
+				Description:   "The location id of the shared storage the copies go to. Storage is created there when the Workspace has none. Set either this or destination_dedicated_storage_id. Changing it replaces the resource.",
+				Validators:    []validator.String{stringvalidator.ExactlyOneOf(path.MatchRoot("destination_dedicated_storage_id"))},
+				PlanModifiers: location,
+			},
+			"source_dedicated_storage_id": schema.StringAttribute{
+				Optional:      true,
+				Description:   "The dedicated storage (phron_dedicated_storage.id) whose buckets are copied. Changing it replaces the resource.",
+				PlanModifiers: replace,
+			},
+			"destination_dedicated_storage_id": schema.StringAttribute{
+				Optional:      true,
+				Description:   "The dedicated storage (phron_dedicated_storage.id) the copies go to. Changing it replaces the resource.",
 				PlanModifiers: replace,
 			},
 			"replicate_deletes": schema.BoolAttribute{
@@ -351,6 +371,8 @@ func (m *storageLocationReplicationModel) fill(l *phronv1.StorageLocationReplica
 	m.ID = types.StringValue(l.GetId())
 	m.SourceLocation = types.StringValue(l.GetSourceLocation())
 	m.DestinationLocation = types.StringValue(l.GetDestinationLocation())
+	m.SourceDedicated = dedicatedStorage(m.SourceDedicated, l.GetSourceDedicatedHiveId())
+	m.DestDedicated = dedicatedStorage(m.DestDedicated, l.GetDestinationDedicatedHiveId())
 	m.ReplicateDeletes = types.BoolValue(l.GetReplicateDeletes())
 	m.UncoveredBuckets = types.Int64Value(l.GetUncoveredBuckets())
 	m.UncoveredReason = types.StringValue(l.GetUncoveredReason())
@@ -358,10 +380,12 @@ func (m *storageLocationReplicationModel) fill(l *phronv1.StorageLocationReplica
 
 func (r *storageLocationReplicationResource) doCreate(ctx context.Context, m *storageLocationReplicationModel) error {
 	res, err := r.clients.Storage.CreateStorageLocationReplication(ctx, connect.NewRequest(&phronv1.CreateStorageLocationReplicationRequest{
-		WorkspaceId:         m.WorkspaceID.ValueString(),
-		SourceLocation:      m.SourceLocation.ValueString(),
-		DestinationLocation: m.DestinationLocation.ValueString(),
-		ReplicateDeletes:    m.ReplicateDeletes.ValueBool(),
+		WorkspaceId:                m.WorkspaceID.ValueString(),
+		SourceLocation:             m.SourceLocation.ValueString(),
+		DestinationLocation:        m.DestinationLocation.ValueString(),
+		SourceDedicatedHiveId:      m.SourceDedicated.ValueString(),
+		DestinationDedicatedHiveId: m.DestDedicated.ValueString(),
+		ReplicateDeletes:           m.ReplicateDeletes.ValueBool(),
 	}))
 	if err != nil {
 		return err

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.65.0
+
+- `phron_storage_location_replication` works with dedicated storage: `source_dedicated_storage_id` copies every bucket of a dedicated storage, and `destination_dedicated_storage_id` copies into one. `source_location` and `destination_location` are now optional; set exactly one of each pair. Existing configurations are unchanged.
+- Requires `github.com/phron-net/api` v0.200.0.
+
 ## 0.64.0
 
 - `phron_storage_replication_rule` works with dedicated storage: `source_dedicated_storage_id` and `destination_dedicated_storage_id` name the dedicated storage a bucket is in. Left out, the bucket is in shared storage, as before.

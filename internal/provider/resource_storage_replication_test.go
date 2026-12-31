@@ -38,6 +38,7 @@ func (f *fakeReplicationService) UpdateStorageReplicationRule(_ context.Context,
 func (f *fakeReplicationService) CreateStorageLocationReplication(_ context.Context, req *connect.Request[phronv1.CreateStorageLocationReplicationRequest]) (*connect.Response[phronv1.CreateStorageLocationReplicationResponse], error) {
 	f.whole = &phronv1.StorageLocationReplication{
 		Id: "whole-1", SourceLocation: req.Msg.GetSourceLocation(), DestinationLocation: req.Msg.GetDestinationLocation(),
+		SourceDedicatedHiveId: req.Msg.GetSourceDedicatedHiveId(), DestinationDedicatedHiveId: req.Msg.GetDestinationDedicatedHiveId(),
 	}
 	return connect.NewResponse(&phronv1.CreateStorageLocationReplicationResponse{LocationReplication: f.whole}), nil
 }
@@ -120,5 +121,13 @@ func TestStorageLocationReplication(t *testing.T) {
 	fake.whole = nil
 	if gone, err := r.doRead(ctx, m); err != nil || !gone {
 		t.Fatalf("gone=%v err=%v", gone, err)
+	}
+
+	dedicated := &storageLocationReplicationModel{
+		SourceDedicated: types.StringValue("hive-1"), DestinationLocation: types.StringValue("hel1"),
+		ReplicateDeletes: types.BoolValue(false),
+	}
+	if err := r.doCreate(ctx, dedicated); err != nil || dedicated.SourceDedicated.ValueString() != "hive-1" || !dedicated.DestDedicated.IsNull() {
+		t.Fatalf("a dedicated source: err=%v %+v", err, dedicated)
 	}
 }
