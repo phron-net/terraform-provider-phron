@@ -70,7 +70,7 @@ func TestStorageReplicationRule(t *testing.T) {
 		t.Fatalf("a rule created paused must end paused with its other settings: %+v", m)
 	}
 	m.Paused = types.BoolValue(false)
-	if err := r.doUpdate(ctx, m); err != nil || m.State.ValueString() != "copying" {
+	if err := r.doUpdate(ctx, m, nil); err != nil || m.State.ValueString() != "copying" {
 		t.Fatalf("resume: state=%q err=%v", m.State.ValueString(), err)
 	}
 	fake.rule.State = phronv1.StorageReplicationState_STORAGE_REPLICATION_STATE_FAILING
@@ -101,6 +101,38 @@ func TestStorageReplicationRuleOfDedicatedStorage(t *testing.T) {
 	imported := &storageReplicationRuleModel{ID: m.ID}
 	if gone, err := r.doRead(ctx, imported); err != nil || gone || imported.DestDedicated.ValueString() != "hive-1" || !imported.SourceDedicated.IsNull() {
 		t.Fatalf("read after import: gone=%v err=%v %+v", gone, err, imported)
+	}
+}
+
+func TestStorageReplicationRuleToAnotherProvider(t *testing.T) {
+	ctx := context.Background()
+	fake := &fakeReplicationService{fakeStorageService: newFakeStorageService()}
+	r := &storageReplicationRuleResource{clients: newTestClients(t, nil, fake)}
+	m := &storageReplicationRuleModel{
+		SourceBucket: types.StringValue("t1-data"), DestinationBucket: types.StringValue("away"),
+		DestEndpoint: types.StringValue("https://s3.example.com"), DestRegion: types.StringValue("eu"),
+		DestAccessKeyID: types.StringValue("AKID"), DestSecretKey: types.StringValue("secret"),
+		KeyPrefix: types.StringValue(""), ReplicateDeletes: types.BoolValue(false), Paused: types.BoolValue(false),
+	}
+	if created, err := r.doCreate(ctx, m); err != nil || !created {
+		t.Fatalf("create: created=%v err=%v", created, err)
+	}
+	sent := fake.rule.GetDestination().GetExternal()
+	if sent.GetEndpoint() != "https://s3.example.com" || sent.GetRegion() != "eu" || sent.GetKey().GetSecretAccessKey() != "secret" {
+		t.Fatalf("the provider and its key must be sent: %v", sent)
+	}
+	same := *m
+	if same.sendsKey(m) {
+		t.Fatal("an unchanged key is not sent again")
+	}
+	rotated := *m
+	rotated.DestSecretKey = types.StringValue("new")
+	paused := *m
+	paused.Paused = types.BoolValue(true)
+	forgotten := *m
+	forgotten.Failure = types.StringValue("key_needed")
+	if !rotated.sendsKey(m) || !same.sendsKey(&paused) || !same.sendsKey(&forgotten) || paused.sendsKey(m) {
+		t.Fatal("a new key, a resume and a missing key send it; a pause does not")
 	}
 }
 

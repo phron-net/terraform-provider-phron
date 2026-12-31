@@ -3,7 +3,8 @@
 ## 0.65.0
 
 - `phron_storage_location_replication` works with dedicated storage: `source_dedicated_storage_id` copies every bucket of a dedicated storage, and `destination_dedicated_storage_id` copies into one. `source_location` and `destination_location` are now optional; set exactly one of each pair. Existing configurations are unchanged.
-- Requires `github.com/phron-net/api` v0.200.0.
+- `phron_storage_replication_rule` copies to a bucket at another S3-compatible provider: `destination_endpoint`, `destination_region`, `destination_access_key_id` and `destination_secret_access_key`.
+- Requires `github.com/phron-net/api` v0.201.0.
 
 ## 0.64.0
 
