@@ -69,7 +69,7 @@ func (r *serverDiskResource) Schema(_ context.Context, _ resource.SchemaRequest,
 	resp.Schema = schema.Schema{
 		Description: "An extra hard disk of an A-MTS Server: a blank disk, which you partition and format in the guest. Extra disks are offered for A-MTS Servers only; I-SPR and A-RPH Servers refuse them. " +
 			"It is billed per GiB per hour at the Server's disk price until it is deleted, whether the Server runs or not. " +
-			"No backup covers it: the Server's disk backups and restores never include it. A Server with extra disks is not moved to another host: a resize or series change that would need it is refused, and if the host is lost the disks are lost. " +
+			"No backup covers it: the Server's disk backups and restores never include it. When the Server moves to another host, its extra disks are copied with it, which takes hours for large disks; if the host is lost, the disks are lost. " +
 			"The Server must be stopped to add or delete a disk, and this provider does not stop it: stop it first, or the apply fails and says so. The Server sees a new disk at its next start. " +
 			"A Server holds at most 8. Deleting the Server deletes its disks. " +
 			"To destroy a Server together with its phron_server_disk resources, stop the Server first. Destroying a resource deletes the disk and everything on it, for good.",
