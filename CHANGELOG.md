@@ -1,11 +1,20 @@
 # Changelog
 
-## 0.63.0
+## 0.65.0
 
 - Extra disks for a Server: the new `phron_server_disk` resource adds a disk to a stopped Server and deletes it (import as `<server id>/<disk id>`), and `phron_server` takes `extra_disk_gib` to create a Server with up to 8 of them, 10 to 10240 GiB each. They are hard disks, billed per GiB per hour, are offered for A-MTS Servers only (I-SPR and A-RPH Servers refuse them), and no backup covers them.
 - `phron_server` reports its disks in the read-only `extra_disks`.
 - `phron_server_quote` takes `extra_disk_gib` and reports `extra_disks_offered`.
-- Requires `github.com/phron-net/api` v0.195.0.
+- Requires `github.com/phron-net/api` v0.197.0.
+## 0.64.0
+
+- `phron_storage_replication_rule` works with dedicated storage: `source_dedicated_storage_id` and `destination_dedicated_storage_id` name the dedicated storage a bucket is in. Left out, the bucket is in shared storage, as before.
+
+## 0.63.0
+
+- New resource `phron_storage_replication_rule`: copies one bucket into another bucket of the same Workspace, in another location or the same one.
+- New resource `phron_storage_location_replication`: copies every bucket of one location into another, and every bucket made there later.
+- Requires `github.com/phron-net/api` v0.196.0.
 
 ## 0.62.0
 
