@@ -38,6 +38,7 @@ func (f *fakeReplicationService) UpdateStorageReplicationRule(_ context.Context,
 func (f *fakeReplicationService) CreateStorageLocationReplication(_ context.Context, req *connect.Request[phronv1.CreateStorageLocationReplicationRequest]) (*connect.Response[phronv1.CreateStorageLocationReplicationResponse], error) {
 	f.whole = &phronv1.StorageLocationReplication{
 		Id: "whole-1", SourceLocation: req.Msg.GetSourceLocation(), DestinationLocation: req.Msg.GetDestinationLocation(),
+		SourceDedicatedHiveId: req.Msg.GetSourceDedicatedHiveId(), DestinationDedicatedHiveId: req.Msg.GetDestinationDedicatedHiveId(),
 	}
 	return connect.NewResponse(&phronv1.CreateStorageLocationReplicationResponse{LocationReplication: f.whole}), nil
 }
@@ -69,7 +70,7 @@ func TestStorageReplicationRule(t *testing.T) {
 		t.Fatalf("a rule created paused must end paused with its other settings: %+v", m)
 	}
 	m.Paused = types.BoolValue(false)
-	if err := r.doUpdate(ctx, m); err != nil || m.State.ValueString() != "copying" {
+	if err := r.doUpdate(ctx, m, nil); err != nil || m.State.ValueString() != "copying" {
 		t.Fatalf("resume: state=%q err=%v", m.State.ValueString(), err)
 	}
 	fake.rule.State = phronv1.StorageReplicationState_STORAGE_REPLICATION_STATE_FAILING
@@ -103,6 +104,38 @@ func TestStorageReplicationRuleOfDedicatedStorage(t *testing.T) {
 	}
 }
 
+func TestStorageReplicationRuleToAnotherProvider(t *testing.T) {
+	ctx := context.Background()
+	fake := &fakeReplicationService{fakeStorageService: newFakeStorageService()}
+	r := &storageReplicationRuleResource{clients: newTestClients(t, nil, fake)}
+	m := &storageReplicationRuleModel{
+		SourceBucket: types.StringValue("t1-data"), DestinationBucket: types.StringValue("away"),
+		DestEndpoint: types.StringValue("https://s3.example.com"), DestRegion: types.StringValue("eu"),
+		DestAccessKeyID: types.StringValue("AKID"), DestSecretKey: types.StringValue("secret"),
+		KeyPrefix: types.StringValue(""), ReplicateDeletes: types.BoolValue(false), Paused: types.BoolValue(false),
+	}
+	if created, err := r.doCreate(ctx, m); err != nil || !created {
+		t.Fatalf("create: created=%v err=%v", created, err)
+	}
+	sent := fake.rule.GetDestination().GetExternal()
+	if sent.GetEndpoint() != "https://s3.example.com" || sent.GetRegion() != "eu" || sent.GetKey().GetSecretAccessKey() != "secret" {
+		t.Fatalf("the provider and its key must be sent: %v", sent)
+	}
+	same := *m
+	if same.sendsKey(m) {
+		t.Fatal("an unchanged key is not sent again")
+	}
+	rotated := *m
+	rotated.DestSecretKey = types.StringValue("new")
+	paused := *m
+	paused.Paused = types.BoolValue(true)
+	forgotten := *m
+	forgotten.Failure = types.StringValue("key_needed")
+	if !rotated.sendsKey(m) || !same.sendsKey(&paused) || !same.sendsKey(&forgotten) || paused.sendsKey(m) {
+		t.Fatal("a new key, a resume and a missing key send it; a pause does not")
+	}
+}
+
 func TestStorageLocationReplication(t *testing.T) {
 	ctx := context.Background()
 	fake := &fakeReplicationService{fakeStorageService: newFakeStorageService()}
@@ -120,5 +153,13 @@ func TestStorageLocationReplication(t *testing.T) {
 	fake.whole = nil
 	if gone, err := r.doRead(ctx, m); err != nil || !gone {
 		t.Fatalf("gone=%v err=%v", gone, err)
+	}
+
+	dedicated := &storageLocationReplicationModel{
+		SourceDedicated: types.StringValue("hive-1"), DestinationLocation: types.StringValue("hel1"),
+		ReplicateDeletes: types.BoolValue(false),
+	}
+	if err := r.doCreate(ctx, dedicated); err != nil || dedicated.SourceDedicated.ValueString() != "hive-1" || !dedicated.DestDedicated.IsNull() {
+		t.Fatalf("a dedicated source: err=%v %+v", err, dedicated)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"connectrpc.com/connect"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -12,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	phronv1 "github.com/phron-net/api/gen/zonhoren/phron/v1"
@@ -45,6 +47,39 @@ type storageReplicationRuleModel struct {
 	Paused            types.Bool   `tfsdk:"paused"`
 	State             types.String `tfsdk:"state"`
 	Failure           types.String `tfsdk:"failure"`
+	// A destination at another provider. The API returns the endpoint and the region, never the key.
+	DestEndpoint    types.String `tfsdk:"destination_endpoint"`
+	DestRegion      types.String `tfsdk:"destination_region"`
+	DestAccessKeyID types.String `tfsdk:"destination_access_key_id"`
+	DestSecretKey   types.String `tfsdk:"destination_secret_access_key"`
+}
+
+// externalKey is nil without a key in the configuration.
+func (m *storageReplicationRuleModel) externalKey() *phronv1.StorageExternalKey {
+	if m.DestAccessKeyID.ValueString() == "" {
+		return nil
+	}
+	return &phronv1.StorageExternalKey{AccessKeyId: m.DestAccessKeyID.ValueString(), SecretAccessKey: m.DestSecretKey.ValueString()}
+}
+
+func (m *storageReplicationRuleModel) destination() *phronv1.StorageBucketRef {
+	ref := &phronv1.StorageBucketRef{BucketName: m.DestinationBucket.ValueString(), DedicatedHiveId: m.DestDedicated.ValueString()}
+	if m.DestEndpoint.ValueString() != "" {
+		ref.External = &phronv1.StorageExternalBucket{
+			Endpoint: m.DestEndpoint.ValueString(), Region: m.DestRegion.ValueString(), Key: m.externalKey(),
+		}
+	}
+	return ref
+}
+
+// sendsKey says whether an update gives Phron the key again: it changed, the rule is resumed (pausing deletes the key
+// Phron holds), or Phron says it has none. Phron tries a key it is given with an object of its own, so not otherwise.
+func (m *storageReplicationRuleModel) sendsKey(prior *storageReplicationRuleModel) bool {
+	if m.DestEndpoint.ValueString() == "" || m.Paused.ValueBool() {
+		return false
+	}
+	return !m.DestAccessKeyID.Equal(prior.DestAccessKeyID) || !m.DestSecretKey.Equal(prior.DestSecretKey) ||
+		prior.Paused.ValueBool() || prior.Failure.ValueString() == "key_needed"
 }
 
 func (r *storageReplicationRuleResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -70,7 +105,7 @@ func replicationWorkspace() schema.StringAttribute {
 func (r *storageReplicationRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "Copies one bucket into another bucket of the same Workspace, in another location or the same one: every new object, and the objects that are already there. Versioning is turned on for both buckets and stays on. The copy is billed as stored data; copying is free. A bucket can have at most 2 rules. Each bucket is in shared storage or in a dedicated storage. Destroying the resource stops the copying; both buckets and everything in them stay.",
+		Description: "Copies one bucket into another bucket of the same Workspace, in another location or the same one: every new object, and the objects that are already there. Versioning is turned on for both buckets and stays on. A copy in Phron is billed as stored data; copying is free. A bucket can have at most 2 rules. Each bucket is in shared storage or in a dedicated storage. The destination can also be a bucket at another S3-compatible provider (destination_endpoint): what is sent there is billed as internet data transfer of the source's storage, also what the provider refuses. Destroying the resource stops the copying; both buckets and everything in them stay.",
 		Attributes: map[string]schema.Attribute{
 			"id":           replicationID(),
 			"workspace_id": replicationWorkspace(),
@@ -91,8 +126,34 @@ func (r *storageReplicationRuleResource) Schema(_ context.Context, _ resource.Sc
 			},
 			"destination_bucket": schema.StringAttribute{
 				Required:      true,
-				Description:   "The full name of the bucket to copy into. It must be empty, unless it already is the copy of this bucket or is copied into it. It needs Object Lock when the source has it. Changing it replaces the resource.",
+				Description:   "The full name of the bucket to copy into; with destination_endpoint, the bucket's name at that provider. It must be empty, unless it already is the copy of this bucket or is copied into it. It needs Object Lock when the source has it. Changing it replaces the resource.",
 				PlanModifiers: replace,
+			},
+			"destination_endpoint": schema.StringAttribute{
+				Optional:    true,
+				Description: "The S3 address of another provider, such as https://s3.eu-central-003.example.com: https on port 443, a host name with an IPv6 address, no path. Set, the destination bucket is there: it must exist, be empty and have versioning on. Changing it replaces the resource.",
+				Validators: []validator.String{
+					stringvalidator.AlsoRequires(path.MatchRoot("destination_region"), path.MatchRoot("destination_access_key_id"), path.MatchRoot("destination_secret_access_key")),
+					stringvalidator.ConflictsWith(path.MatchRoot("destination_dedicated_storage_id")),
+				},
+				PlanModifiers: replace,
+			},
+			"destination_region": schema.StringAttribute{
+				Optional:      true,
+				Description:   "The region the other provider's signatures use. Changing it replaces the resource.",
+				Validators:    []validator.String{stringvalidator.AlsoRequires(path.MatchRoot("destination_endpoint"))},
+				PlanModifiers: replace,
+			},
+			"destination_access_key_id": schema.StringAttribute{
+				Optional:    true,
+				Description: "The id of an access key of the other provider that can list the bucket, read its settings, and read, write and delete its objects.",
+				Validators:  []validator.String{stringvalidator.AlsoRequires(path.MatchRoot("destination_endpoint"), path.MatchRoot("destination_secret_access_key"))},
+			},
+			"destination_secret_access_key": schema.StringAttribute{
+				Optional:    true,
+				Sensitive:   true,
+				Description: "That key's secret. Terraform keeps it in the state; Phron stores it encrypted and never returns it.",
+				Validators:  []validator.String{stringvalidator.AlsoRequires(path.MatchRoot("destination_access_key_id"))},
 			},
 			"key_prefix": schema.StringAttribute{
 				Optional:      true,
@@ -119,7 +180,7 @@ func (r *storageReplicationRuleResource) Schema(_ context.Context, _ resource.Sc
 			},
 			"failure": schema.StringAttribute{
 				Computed:    true,
-				Description: "Why the rule is failing: bucket_missing, versioning_off, destination_blocked, source_taken_down or internal. Empty otherwise.",
+				Description: "Why the rule is failing: bucket_missing, versioning_off, destination_blocked, source_taken_down, internal, or for another provider source_stopped, key_needed, key_refused or unreachable. Empty otherwise.",
 			},
 		},
 	}
@@ -149,6 +210,13 @@ func (m *storageReplicationRuleModel) fill(rule *phronv1.StorageReplicationRule)
 	m.ID = types.StringValue(rule.GetId())
 	m.SourceBucket = types.StringValue(rule.GetSource().GetBucketName())
 	m.DestinationBucket = types.StringValue(rule.GetDestination().GetBucketName())
+	if outside := rule.GetDestination().GetExternal(); outside != nil {
+		// The configured spelling of the address stays; an import takes the API's.
+		if m.DestEndpoint.ValueString() == "" {
+			m.DestEndpoint = types.StringValue(outside.GetEndpoint())
+			m.DestRegion = types.StringValue(outside.GetRegion())
+		}
+	}
 	m.KeyPrefix = types.StringValue(rule.GetKeyPrefix())
 	m.ReplicateDeletes = types.BoolValue(rule.GetReplicateDeletes())
 	m.Paused = types.BoolValue(rule.GetState() == phronv1.StorageReplicationState_STORAGE_REPLICATION_STATE_PAUSED)
@@ -159,12 +227,14 @@ func (m *storageReplicationRuleModel) fill(rule *phronv1.StorageReplicationRule)
 	}
 }
 
-func (r *storageReplicationRuleResource) doUpdate(ctx context.Context, m *storageReplicationRuleModel) error {
+// doUpdate applies m; key is the other provider's key when Phron is to have it again, else nil.
+func (r *storageReplicationRuleResource) doUpdate(ctx context.Context, m *storageReplicationRuleModel, key *phronv1.StorageExternalKey) error {
 	res, err := r.clients.Storage.UpdateStorageReplicationRule(ctx, connect.NewRequest(&phronv1.UpdateStorageReplicationRuleRequest{
 		WorkspaceId:      m.WorkspaceID.ValueString(),
 		RuleId:           m.ID.ValueString(),
 		Paused:           m.Paused.ValueBoolPointer(),
 		ReplicateDeletes: m.ReplicateDeletes.ValueBoolPointer(),
+		ExternalKey:      key,
 	}))
 	if err != nil {
 		return err
@@ -178,7 +248,7 @@ func (r *storageReplicationRuleResource) doCreate(ctx context.Context, m *storag
 	res, err := r.clients.Storage.CreateStorageReplicationRule(ctx, connect.NewRequest(&phronv1.CreateStorageReplicationRuleRequest{
 		WorkspaceId:      m.WorkspaceID.ValueString(),
 		Source:           &phronv1.StorageBucketRef{BucketName: m.SourceBucket.ValueString(), DedicatedHiveId: m.SourceDedicated.ValueString()},
-		Destination:      &phronv1.StorageBucketRef{BucketName: m.DestinationBucket.ValueString(), DedicatedHiveId: m.DestDedicated.ValueString()},
+		Destination:      m.destination(),
 		KeyPrefix:        m.KeyPrefix.ValueString(),
 		ReplicateDeletes: m.ReplicateDeletes.ValueBool(),
 	}))
@@ -192,7 +262,7 @@ func (r *storageReplicationRuleResource) doCreate(ctx context.Context, m *storag
 	}
 	want := *m
 	want.Paused = paused
-	if err := r.doUpdate(ctx, &want); err != nil {
+	if err := r.doUpdate(ctx, &want, nil); err != nil {
 		return true, err
 	}
 	*m = want
@@ -257,7 +327,16 @@ func (r *storageReplicationRuleResource) Update(ctx context.Context, req resourc
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.doUpdate(ctx, &m); err != nil {
+	var prior storageReplicationRuleModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	var key *phronv1.StorageExternalKey
+	if m.sendsKey(&prior) {
+		key = m.externalKey()
+	}
+	if err := r.doUpdate(ctx, &m, key); err != nil {
 		addErr(&resp.Diagnostics, "Changing the replication rule failed", err)
 		return
 	}
@@ -298,6 +377,8 @@ type storageLocationReplicationModel struct {
 	WorkspaceID         types.String `tfsdk:"workspace_id"`
 	SourceLocation      types.String `tfsdk:"source_location"`
 	DestinationLocation types.String `tfsdk:"destination_location"`
+	SourceDedicated     types.String `tfsdk:"source_dedicated_storage_id"`
+	DestDedicated       types.String `tfsdk:"destination_dedicated_storage_id"`
 	ReplicateDeletes    types.Bool   `tfsdk:"replicate_deletes"`
 	UncoveredBuckets    types.Int64  `tfsdk:"uncovered_buckets"`
 	UncoveredReason     types.String `tfsdk:"uncovered_reason"`
@@ -309,19 +390,35 @@ func (r *storageLocationReplicationResource) Metadata(_ context.Context, req res
 
 func (r *storageLocationReplicationResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
+	// Phron answers the location of a dedicated storage, so the location is computed where it is not set.
+	location := []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplaceIfConfigured()}
 	resp.Schema = schema.Schema{
-		Description: "Copies every bucket of the Workspace's shared storage in one location to another: each bucket gets a replication rule into a bucket of the same name there, and so does every bucket made later, within minutes. The terms of phron_storage_replication_rule hold for each rule. Destroying the resource stops the copying; every copy stays.",
+		Description: "Copies every bucket of one storage to another: the Workspace's shared storage in a location, or a dedicated storage. Each bucket gets a replication rule into a bucket of the same name there, and so does every bucket made later, within minutes. The terms of phron_storage_replication_rule hold for each rule. Destroying the resource stops the copying; every copy stays.",
 		Attributes: map[string]schema.Attribute{
 			"id":           replicationID(),
 			"workspace_id": replicationWorkspace(),
 			"source_location": schema.StringAttribute{
-				Required:      true,
-				Description:   "The location id (fsn1 or hel1) whose buckets are copied. Changing it replaces the resource.",
-				PlanModifiers: replace,
+				Optional:      true,
+				Computed:      true,
+				Description:   "The location id (fsn1 or hel1) of the shared storage whose buckets are copied. Set either this or source_dedicated_storage_id. Changing it replaces the resource.",
+				Validators:    []validator.String{stringvalidator.ExactlyOneOf(path.MatchRoot("source_dedicated_storage_id"))},
+				PlanModifiers: location,
 			},
 			"destination_location": schema.StringAttribute{
-				Required:      true,
-				Description:   "The location id the copies go to. Storage is created there when the Workspace has none. Changing it replaces the resource.",
+				Optional:      true,
+				Computed:      true,
+				Description:   "The location id of the shared storage the copies go to. Storage is created there when the Workspace has none. Set either this or destination_dedicated_storage_id. Changing it replaces the resource.",
+				Validators:    []validator.String{stringvalidator.ExactlyOneOf(path.MatchRoot("destination_dedicated_storage_id"))},
+				PlanModifiers: location,
+			},
+			"source_dedicated_storage_id": schema.StringAttribute{
+				Optional:      true,
+				Description:   "The dedicated storage (phron_dedicated_storage.id) whose buckets are copied. Changing it replaces the resource.",
+				PlanModifiers: replace,
+			},
+			"destination_dedicated_storage_id": schema.StringAttribute{
+				Optional:      true,
+				Description:   "The dedicated storage (phron_dedicated_storage.id) the copies go to. Changing it replaces the resource.",
 				PlanModifiers: replace,
 			},
 			"replicate_deletes": schema.BoolAttribute{
@@ -351,6 +448,8 @@ func (m *storageLocationReplicationModel) fill(l *phronv1.StorageLocationReplica
 	m.ID = types.StringValue(l.GetId())
 	m.SourceLocation = types.StringValue(l.GetSourceLocation())
 	m.DestinationLocation = types.StringValue(l.GetDestinationLocation())
+	m.SourceDedicated = dedicatedStorage(m.SourceDedicated, l.GetSourceDedicatedHiveId())
+	m.DestDedicated = dedicatedStorage(m.DestDedicated, l.GetDestinationDedicatedHiveId())
 	m.ReplicateDeletes = types.BoolValue(l.GetReplicateDeletes())
 	m.UncoveredBuckets = types.Int64Value(l.GetUncoveredBuckets())
 	m.UncoveredReason = types.StringValue(l.GetUncoveredReason())
@@ -358,10 +457,12 @@ func (m *storageLocationReplicationModel) fill(l *phronv1.StorageLocationReplica
 
 func (r *storageLocationReplicationResource) doCreate(ctx context.Context, m *storageLocationReplicationModel) error {
 	res, err := r.clients.Storage.CreateStorageLocationReplication(ctx, connect.NewRequest(&phronv1.CreateStorageLocationReplicationRequest{
-		WorkspaceId:         m.WorkspaceID.ValueString(),
-		SourceLocation:      m.SourceLocation.ValueString(),
-		DestinationLocation: m.DestinationLocation.ValueString(),
-		ReplicateDeletes:    m.ReplicateDeletes.ValueBool(),
+		WorkspaceId:                m.WorkspaceID.ValueString(),
+		SourceLocation:             m.SourceLocation.ValueString(),
+		DestinationLocation:        m.DestinationLocation.ValueString(),
+		SourceDedicatedHiveId:      m.SourceDedicated.ValueString(),
+		DestinationDedicatedHiveId: m.DestDedicated.ValueString(),
+		ReplicateDeletes:           m.ReplicateDeletes.ValueBool(),
 	}))
 	if err != nil {
 		return err
