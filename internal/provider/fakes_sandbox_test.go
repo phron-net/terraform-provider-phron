@@ -98,6 +98,7 @@ func (f *fakeSandboxService) CreateSandbox(_ context.Context, req *connect.Reque
 		State: phronv1.SandboxState_SANDBOX_STATE_CREATING, StateReason: phronv1.SandboxStateReason_SANDBOX_STATE_REASON_NONE,
 		IdleTimeoutSeconds: idle, PausedRetentionSeconds: retention, CreatedAt: timestamppb.Now(),
 		WakeOnPrivateNetworkConnection: true,
+		WakeOnRequest:                  m.WakeOnRequest == nil || m.GetWakeOnRequest(),
 	}
 	if m.MaxLifetimeSeconds != nil {
 		v := m.GetMaxLifetimeSeconds()
@@ -171,6 +172,9 @@ func (f *fakeSandboxService) SetSandboxTimeouts(_ context.Context, req *connect.
 	m := req.Msg
 	if m.WakeOnPrivateNetworkConnection != nil {
 		sb.WakeOnPrivateNetworkConnection = m.GetWakeOnPrivateNetworkConnection()
+	}
+	if m.WakeOnRequest != nil {
+		sb.WakeOnRequest = m.GetWakeOnRequest()
 	}
 	if m.IdleTimeoutSeconds != nil {
 		sb.IdleTimeoutSeconds = m.GetIdleTimeoutSeconds()

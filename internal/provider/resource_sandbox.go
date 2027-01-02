@@ -79,6 +79,7 @@ type sandboxModel struct {
 	NetworkPorts           types.Map    `tfsdk:"private_network_ports"`
 	NetworkAddresses       types.Map    `tfsdk:"private_network_addresses"`
 	Wake                   types.Bool   `tfsdk:"wake_on_private_network_connection"`
+	WakeOnRequest          types.Bool   `tfsdk:"wake_on_request"`
 }
 
 func (r *sandboxResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -292,6 +293,7 @@ func applySandbox(m *sandboxModel, sb *phronv1.Sandbox) {
 	m.GatewayAddresses = gatewayAddresses(sb)
 	m.NetworkAddresses = networkAddresses(sb)
 	m.Wake = types.BoolValue(sb.GetWakeOnPrivateNetworkConnection())
+	m.WakeOnRequest = types.BoolValue(sb.GetWakeOnRequest())
 	// Managed only when the configuration names them.
 	if !m.NetworkPorts.IsNull() {
 		m.NetworkPorts = acceptedPorts(m.NetworkPorts, sb)
@@ -374,6 +376,9 @@ func (r *sandboxResource) Create(ctx context.Context, req resource.CreateRequest
 	if !m.IdleTimeoutSeconds.IsNull() && !m.IdleTimeoutSeconds.IsUnknown() {
 		v := int32(m.IdleTimeoutSeconds.ValueInt64())
 		body.IdleTimeoutSeconds = &v
+	}
+	if !m.WakeOnRequest.IsNull() && !m.WakeOnRequest.IsUnknown() {
+		body.WakeOnRequest = m.WakeOnRequest.ValueBoolPointer()
 	}
 	if !m.MaxLifetimeSeconds.IsNull() {
 		v := int32(m.MaxLifetimeSeconds.ValueInt64())
@@ -520,6 +525,10 @@ func (r *sandboxResource) Update(ctx context.Context, req resource.UpdateRequest
 	}
 	if !plan.Wake.IsUnknown() && !plan.Wake.Equal(prior.Wake) {
 		body.WakeOnPrivateNetworkConnection = plan.Wake.ValueBoolPointer()
+		changed = true
+	}
+	if !plan.WakeOnRequest.IsUnknown() && !plan.WakeOnRequest.Equal(prior.WakeOnRequest) {
+		body.WakeOnRequest = plan.WakeOnRequest.ValueBoolPointer()
 		changed = true
 	}
 	if changed {

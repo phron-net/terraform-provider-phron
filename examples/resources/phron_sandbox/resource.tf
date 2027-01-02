@@ -28,4 +28,7 @@ resource "phron_sandbox" "agent" {
   # private_network_addresses[phron_private_network.backend.id]. Protect the app with a password.
   # private_network_ports              = { (phron_private_network.backend.id) = [5432] }
   # wake_on_private_network_connection = false
+
+  # A request to one of its addresses wakes the paused Sandbox unless this is false.
+  # wake_on_request = false
 }

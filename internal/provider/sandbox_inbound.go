@@ -1,7 +1,7 @@
 package provider
 
 // Connections into a Sandbox from its Private Networks: the TCP ports it accepts on each (replaced as a whole, per
-// network), the address it has there, and whether such a connection wakes it.
+// network), the address it has there, and whether such a connection, or a request to the Sandbox's addresses, wakes it.
 
 import (
 	"context"
@@ -56,6 +56,12 @@ func addInboundAttributes(attrs map[string]schema.Attribute) {
 		Optional:      true,
 		Computed:      true,
 		Description:   "Whether a connection from a Private Network wakes the Sandbox while it is paused. Left out, it is true for a new Sandbox. A health check from a Server keeps a Sandbox that it wakes running, and billed. Changed in place.",
+		PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+	}
+	attrs["wake_on_request"] = schema.BoolAttribute{
+		Optional:      true,
+		Computed:      true,
+		Description:   "Whether a request to one of the Sandbox's addresses (a preview URL or its stable name) wakes the Sandbox while it is paused. While false, the addresses stay the same and answer again once the Sandbox is resumed. Left out, it is true for a new Sandbox. Changed in place.",
 		PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 	}
 }

@@ -45,3 +45,25 @@ func TestPlanApplySandboxPrivateNetworkPortRefused(t *testing.T) {
 		},
 	)
 }
+
+// The switch goes in the create, is on when it is left out, and changes in place.
+func TestPlanApplySandboxWakeOnRequest(t *testing.T) {
+	fake := newFakeSandboxService()
+	unitTest(t, testAPI{Sandbox: fake},
+		resource.TestStep{
+			Config: sandboxConfig(`  wake_on_request = false`),
+			Check:  resource.TestCheckResourceAttr(sandboxAddr, "wake_on_request", "false"),
+		},
+		resource.TestStep{
+			Config:           sandboxConfig(`  wake_on_request = true`),
+			ConfigPlanChecks: expectUpdate(sandboxAddr),
+			Check:            resource.TestCheckResourceAttr(sandboxAddr, "wake_on_request", "true"),
+		},
+	)
+	unitTest(t, testAPI{Sandbox: newFakeSandboxService()},
+		resource.TestStep{
+			Config: sandboxConfig(""),
+			Check:  resource.TestCheckResourceAttr(sandboxAddr, "wake_on_request", "true"),
+		},
+	)
+}

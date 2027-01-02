@@ -43,6 +43,9 @@ resource "phron_sandbox" "agent" {
   # private_network_addresses[phron_private_network.backend.id]. Protect the app with a password.
   # private_network_ports              = { (phron_private_network.backend.id) = [5432] }
   # wake_on_private_network_connection = false
+
+  # A request to one of its addresses wakes the paused Sandbox unless this is false.
+  # wake_on_request = false
 }
 ```
 
@@ -73,6 +76,7 @@ resource "phron_sandbox" "agent" {
 - `template_version` (Number) The number of the template version to start from, 1 for the first. Left out, the newest published version is used, and this attribute reports the number it used. Changing it replaces the Sandbox; a newer version of the template does not, until you set this to its number.
 - `vcpus` (Number) Virtual CPUs, whole cores. Set together with `memory_gib`, or both left out for the template's size. A Sandbox from the `computer` template comes in fixed sizes, each with a disk included in its price. Changing it replaces the Sandbox.
 - `wake_on_private_network_connection` (Boolean) Whether a connection from a Private Network wakes the Sandbox while it is paused. Left out, it is true for a new Sandbox. A health check from a Server keeps a Sandbox that it wakes running, and billed. Changed in place.
+- `wake_on_request` (Boolean) Whether a request to one of the Sandbox's addresses (a preview URL or its stable name) wakes the Sandbox while it is paused. While false, the addresses stay the same and answer again once the Sandbox is resumed. Left out, it is true for a new Sandbox. Changed in place.
 - `workspace_id` (String) The Workspace the Sandbox belongs to. Left out, it is the Organization's default Workspace. Changing it replaces the Sandbox.
 
 ### Read-Only

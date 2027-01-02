@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.67.0
+
+- `phron_sandbox` takes `wake_on_request`: whether a request to a preview URL or the stable name of a paused Sandbox wakes it. While it is false the addresses stay as they are, and answer again once the Sandbox is resumed. Left out, it is true for a new Sandbox, as before. Changed in place.
+- Requires `github.com/phron-net/api` v0.202.0.
+
 ## 0.66.0
 
 - Extra disks for a Server: the new `phron_server_disk` resource adds a disk to a stopped Server and deletes it (import as `<server id>/<disk id>`), and `phron_server` takes `extra_disk_gib` to create a Server with up to 8 of them, 10 to 10240 GiB each. They are hard disks, billed per GiB per hour, are offered for A-MTS Servers only (I-SPR and A-RPH Servers refuse them), and no backup covers them.
